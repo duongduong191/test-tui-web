@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Theo Dõi Test Túi Bao Bì &amp; Thùng Carton — Cloud 24/7</title>
+  <meta name="description" content="Hệ thống theo dõi trực tuyến 24/7 tiến độ kiểm thử túi bao bì, kích thước thùng carton, ảnh mẫu và clip đóng thùng trên Google Drive & GitHub Pages." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">TB</div>
+        <div>
+          <h1>Kiểm Thử Túi Bao Bì &amp; Thùng Carton</h1>
+          <p class="subtitle">Cloud 24/7 (GitHub Pages + Google Drive) • Chạy độc lập kể cả khi máy tính tắt</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="liveBadge" class="live-indicator" title="Đang kết nối Google Cloud 24/7">
+          <span class="dot"></span> Cloud 24/7
+        </span>
+        <button id="apiConfigBtn" class="btn btn-secondary btn-sm" type="button" title="Đổi link kết nối Google Apps Script">⚙ Kết nối</button>
+        <button id="refreshBtn" class="btn btn-secondary" type="button">↻ Làm mới</button>
+        <a id="driveRootBtn" class="btn btn-secondary hidden" href="#" target="_blank" rel="noopener">📁 Kho Drive</a>
+        <button id="exportBtn" class="btn btn-primary" type="button">↓ Tải Excel (.xlsx)</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Summary -->
+    <section class="kpi-grid" aria-label="Tổng quan nhanh">
+      <article class="kpi-card">
+        <div class="kpi-label">Tổng dự án đã test</div>
+        <div class="kpi-value" id="statTotal">0</div>
+        <div class="kpi-sub">Lưu trên Google Sheets 24/7</div>
+      </article>
+      <article class="kpi-card kpi-fit">
+        <div class="kpi-label">Thùng thử đạt (Vừa)</div>
+        <div class="kpi-value" id="statFit">0</div>
+        <div class="kpi-sub">Sẵn sàng chốt sản xuất</div>
+      </article>
+      <article class="kpi-card kpi-fail">
+        <div class="kpi-label">Thùng không vừa (Cần đổi)</div>
+        <div class="kpi-value" id="statNotFit">0</div>
+        <div class="kpi-sub">Nhập loại thùng mới kế bên</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Kho ảnh &amp; Clip trên Drive</div>
+        <div class="kpi-value" id="statMedia">0</div>
+        <div class="kpi-sub" id="statMediaSub">0 ảnh • 0 clip (Google Drive)</div>
+      </article>
+    </section>
+
+    <!-- Toolbar -->
+    <section class="toolbar" aria-label="Tìm kiếm, bộ lọc và chọn cột">
+      <div class="search-wrap">
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Tìm nhanh tên dự án (WTO, Simplot, METRO...), ngày, loại túi, size thùng..."
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="toolbar-right">
+        <div class="filter-group" role="tablist" aria-label="Lọc theo kết quả thùng">
+          <button class="chip active" data-fit="all" type="button">Tất cả</button>
+          <button class="chip" data-fit="fit" type="button">✓ Vừa</button>
+          <button class="chip" data-fit="not_fit" type="button">✕ Không vừa</button>
+          <button class="chip" data-fit="unknown" type="button">? Chưa chọn</button>
+        </div>
+
+        <div class="col-picker-wrap">
+          <button id="colPickerBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-haspopup="true">
+            ☰ Chọn cột hiển thị ▾
+          </button>
+          <div id="colPickerMenu" class="col-picker-menu hidden" role="menu">
+            <div class="col-picker-head">
+              <strong>Chọn cột muốn xem</strong>
+              <div class="col-picker-presets">
+                <button type="button" id="colSelectAll" class="link-btn">Tất cả</button>
+                <button type="button" id="colSpecsOnly" class="link-btn">Chỉ thông số</button>
+              </div>
+            </div>
+            <div id="colPickerList" class="col-picker-list"></div>
+          </div>
+        </div>
+
+        <button id="resetFiltersBtn" class="btn btn-secondary btn-reset hidden" type="button">
+          ✕ Xóa lọc (<span id="activeFilterCount">0</span>)
+        </button>
+      </div>
+    </section>
+
+    <!-- Main Data Table -->
+    <section class="table-panel" aria-label="Bảng dữ liệu kiểm thử">
+      <div class="table-scroll">
+        <table id="dataTable" class="data-table">
+          <thead>
+            <tr class="header-row">
+              <th data-col="test_date" class="col-date">Ngày thực hiện</th>
+              <th data-col="project_name" class="col-proj">Tên dự án</th>
+              <th data-col="bag_type" class="col-type">Loại túi</th>
+              <th data-col="bag_size" class="col-size">Kích thước túi</th>
+              <th data-col="bag_weight" class="col-weight">Khối lượng / túi</th>
+              <th data-col="bags_per_carton" class="col-qty">SL túi / thùng</th>
+              <th data-col="trial_carton_size" class="col-carton">Size thùng (Vừa / Không vừa)</th>
+              <th data-col="required_carton_size" class="col-new-carton">Loại thùng mới</th>
+              <th data-col="img_weight" class="col-img">Ảnh khối lượng</th>
+              <th data-col="img_bag_size" class="col-img-wide">Ảnh size túi (Rộng &amp; Dài)</th>
+              <th data-col="img_sealed" class="col-img">Ảnh đóng hàng &amp; seal</th>
+              <th data-col="img_carton" class="col-img-wide">Ảnh đóng thùng carton</th>
+              <th data-col="video_clips" class="col-video">Clip đóng thùng</th>
+              <th class="col-actions">Thao tác</th>
+            </tr>
+            <tr class="filter-row">
+              <th data-col="test_date">
+                <select class="col-select" data-col-filter="test_date"><option value="">Tất cả ngày</option></select>
+              </th>
+              <th data-col="project_name">
+                <select class="col-select" data-col-filter="project_name"><option value="">Tất cả dự án</option></select>
+              </th>
+              <th data-col="bag_type">
+                <select class="col-select" data-col-filter="bag_type"><option value="">Tất cả loại túi</option></select>
+              </th>
+              <th data-col="bag_size">
+                <select class="col-select" data-col-filter="bag_size"><option value="">Tất cả size túi</option></select>
+              </th>
+              <th data-col="bag_weight">
+                <select class="col-select" data-col-filter="bag_weight"><option value="">Tất cả KL</option></select>
+              </th>
+              <th data-col="bags_per_carton">
+                <select class="col-select" data-col-filter="bags_per_carton"><option value="">Tất cả SL</option></select>
+              </th>
+              <th data-col="trial_carton_size">
+                <select class="col-select" data-col-filter="trial_carton_size"><option value="">Tất cả size thùng</option></select>
+              </th>
+              <th data-col="required_carton_size">
+                <select class="col-select" data-media-filter="new_carton">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có thùng mới</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th data-col="img_weight">
+                <select class="col-select" data-media-filter="weight">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có ảnh</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th data-col="img_bag_size">
+                <select class="col-select" data-media-filter="bag_size">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có ảnh</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th data-col="img_sealed">
+                <select class="col-select" data-media-filter="sealed_bag">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có ảnh</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th data-col="img_carton">
+                <select class="col-select" data-media-filter="carton_packing">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có ảnh</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th data-col="video_clips">
+                <select class="col-select" data-media-filter="video">
+                  <option value="">Tất cả</option>
+                  <option value="has">Có clip</option>
+                  <option value="missing">Chưa có</option>
+                </select>
+              </th>
+              <th>
+                <span id="visibleCountBadge" class="count-pill">0 phiếu</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr>
+              <td colspan="14" class="empty-cell">Đang tải dữ liệu từ Google Cloud 24/7...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Lightbox Modal xem ảnh Full HD & phát Clip Google Drive -->
+  <div id="lightbox" class="modal hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh và clip đóng thùng">
+    <div class="modal-backdrop" data-close="lightbox"></div>
+    <div class="lightbox-card">
+      <div class="lightbox-header">
+        <div>
+          <span id="lbSlotBadge" class="badge badge-info">Ảnh mẫu</span>
+          <strong id="lbTitle">Dự án</strong>
+        </div>
+        <div class="lightbox-controls">
+          <a id="lbDownload" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener">↓ Tải xuống</a>
+          <button class="btn-icon" data-close="lightbox" type="button" aria-label="Đóng">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <button id="lbPrev" class="nav-arrow nav-prev" type="button" aria-label="Mục trước">‹</button>
+        <img id="lbImg" src="" alt="Ảnh mẫu kiểm thử túi bao bì" />
+        <iframe id="lbFrame" class="hidden" src="" allow="autoplay; fullscreen" allowfullscreen></iframe>
+        <button id="lbNext" class="nav-arrow nav-next" type="button" aria-label="Mục sau">›</button>
+      </div>
+      <div class="lightbox-footer">
+        <span id="lbMeta" class="mono"></span>
+        <span id="lbCounter" class="mono"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Modal -->
+  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Chỉnh sửa phiếu test">
+    <div class="modal-backdrop" data-close="editModal"></div>
+    <div class="dialog-card">
+      <div class="dialog-header">
+        <h2>Chỉnh sửa phiếu <span id="editIdLabel" class="mono"></span></h2>
+        <button class="btn-icon" data-close="editModal" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <form id="editForm" class="dialog-body">
+        <input type="hidden" id="editId" />
+        <div class="form-grid">
+          <label>Ngày (YYYYMMDD)<input type="text" id="fTestDate" required /></label>
+          <label>Tên dự án<input type="text" id="fProjectName" required /></label>
+          <label>Loại túi<input type="text" id="fBagType" /></label>
+          <label>Kích thước túi<input type="text" id="fBagSize" /></label>
+          <label>Khối lượng / túi<input type="text" id="fBagWeight" /></label>
+          <label>Số lượng túi / thùng<input type="text" id="fBagsPerCarton" /></label>
+          <label>Kích thước thùng thử<input type="text" id="fTrialCarton" /></label>
+          <label>Đánh giá thùng thử
+            <select id="fCartonFit">
+              <option value="unknown">Chưa chọn</option>
+              <option value="fit">Vừa (Đạt)</option>
+              <option value="not_fit">Không vừa (Cần đổi)</option>
+            </select>
+          </label>
+          <label id="fRequiredCartonWrap" class="span-2">Loại / kích thước thùng mới (khi Không vừa)
+            <input type="text" id="fRequiredCarton" placeholder="Ví dụ: 28.5 x 19.1 x 17.5 cm" />
+          </label>
+          <label class="span-2">Ghi chú<textarea id="fNotes" rows="2"></textarea></label>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-secondary" data-close="editModal" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">Lưu thay đổi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Setup API URL Modal (chỉ hiện nếu chưa điền config.js) -->
+  <div id="apiModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Kết nối Google Apps Script">
+    <div class="modal-backdrop" data-close="apiModal"></div>
+    <div class="dialog-card dialog-sm">
+      <div class="dialog-header">
+        <h2>Kết nối Google Apps Script</h2>
+        <button class="btn-icon" data-close="apiModal" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <form id="apiForm" class="dialog-body">
+        <p class="upload-desc">Dán đường link Web App sau khi Deploy từ Google Apps Script (<code>https://script.google.com/macros/s/.../exec</code>):</p>
+        <label>Google Apps Script URL
+          <input type="url" id="apiUrlInput" required placeholder="https://script.google.com/macros/s/.../exec" />
+        </label>
+        <div class="dialog-footer">
+          <button class="btn btn-primary" type="submit">Lưu &amp; Kết nối</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Password Modal -->
+  <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Đăng nhập Dashboard">
+    <div class="modal-backdrop"></div>
+    <div class="dialog-card dialog-sm">
+      <div class="dialog-header">
+        <h2>Nhập mật khẩu truy cập</h2>
+      </div>
+      <form id="authForm" class="dialog-body">
+        <label>Mật khẩu Web Dashboard
+          <input type="password" id="authPasswordInput" required autocomplete="current-password" />
+        </label>
+        <p id="authError" class="error-text hidden">Mật khẩu chưa đúng, vui lòng thử lại.</p>
+        <div class="dialog-footer">
+          <button class="btn btn-primary" type="submit">Truy cập</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
