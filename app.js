@@ -107,6 +107,7 @@
     toast: document.getElementById("toast"),
     lightbox: document.getElementById("lightbox"),
     lbImg: document.getElementById("lbImg"),
+    lbVideo: document.getElementById("lbVideo"),
     lbFrame: document.getElementById("lbFrame"),
     lbTitle: document.getElementById("lbTitle"),
     lbSlotBadge: document.getElementById("lbSlotBadge"),
@@ -128,6 +129,69 @@
     authPasswordInput: document.getElementById("authPasswordInput"),
     authError: document.getElementById("authError"),
   };
+
+  // Bộ nhớ đệm ảnh/clip lấy trực tiếp từ Telegram (tránh tải lại mỗi lần tự cập nhật)
+  const tgMediaCache = new Map();
+  const tgMediaInFlight = new Map();
+  const TG_PLACEHOLDER_SVG =
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="100%" height="100%" fill="#e2e8f0"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-size="11" fill="#64748b">Đang tải…</text></svg>');
+
+  async function fetchTelegramMedia(tgFileId) {
+    if (!tgFileId) return null;
+    if (tgMediaCache.has(tgFileId)) return tgMediaCache.get(tgFileId);
+    if (tgMediaInFlight.has(tgFileId)) return tgMediaInFlight.get(tgFileId);
+
+    const p = (async () => {
+      try {
+        const params = new URLSearchParams({ action: "tg_media", file_id: tgFileId });
+        if (state.password) params.set("key", state.password);
+        const resp = await fetch(`${state.apiUrl}?${params.toString()}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data || !data.ok || !data.data_url) {
+          return { ok: false, error: (data && data.error) || "Không tải được từ Telegram", too_large: Boolean(data && data.too_large) };
+        }
+        const entry = { ok: true, data_url: data.data_url, mime: data.mime || "image/jpeg" };
+        tgMediaCache.set(tgFileId, entry);
+        return entry;
+      } catch (err) {
+        return { ok: false, error: err.message };
+      } finally {
+        tgMediaInFlight.delete(tgFileId);
+      }
+    })();
+
+    tgMediaInFlight.set(tgFileId, p);
+    return p;
+  }
+
+  let hydrateRunId = 0;
+  function hydrateTelegramThumbs() {
+    const runId = ++hydrateRunId;
+    const imgs = Array.from(els.tableBody.querySelectorAll("img[data-tg-id]"));
+    if (!imgs.length) return;
+    let idx = 0;
+    const MAX_CONCURRENT = 4;
+
+    async function worker() {
+      while (idx < imgs.length && runId === hydrateRunId) {
+        const img = imgs[idx++];
+        const fid = img.dataset.tgId;
+        if (!fid) continue;
+        const res = await fetchTelegramMedia(fid);
+        if (runId !== hydrateRunId) return;
+        if (res && res.ok && res.data_url) {
+          img.src = res.data_url;
+          img.removeAttribute("data-tg-id");
+        }
+      }
+    }
+
+    for (let i = 0; i < Math.min(MAX_CONCURRENT, imgs.length); i++) {
+      worker();
+    }
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -243,7 +307,8 @@
   }
 
   // --- Fetch & Render ---
-  async function fetchTests() {
+  let lastDataSignature = "";
+  async function fetchTests(isAutoRefresh = false) {
     if (!state.apiUrl) {
       els.apiModal.classList.remove("hidden");
       els.tableBody.innerHTML = `<tr><td colspan="14" class="empty-cell">Chưa cấu hình link Google Apps Script. Bấm <b>⚙ Kết nối</b> ở góc trên để dán link Web App.</td></tr>`;
@@ -266,19 +331,34 @@
       if (data.error) throw new Error(data.error);
 
       els.authModal.classList.add("hidden");
+      const sig = JSON.stringify({ items: data.items || [], stats: data.stats || {}, storage: data.media_storage || "" });
+      if (isAutoRefresh && sig === lastDataSignature) {
+        return;
+      }
+      const hadPrev = Boolean(lastDataSignature);
+      lastDataSignature = sig;
+
       state.items = data.items || [];
       state.facets = data.facets || {};
       state.exportXlsxUrl = data.export_xlsx_url || "";
+      state.mediaStorage = data.media_storage || "telegram_direct";
       if (data.drive_root_url) {
         els.driveRootBtn.href = data.drive_root_url;
         els.driveRootBtn.classList.remove("hidden");
+      } else {
+        els.driveRootBtn.classList.add("hidden");
       }
 
       populateColumnDropdowns(state.facets);
       renderStats(data.stats || {});
       renderFilteredTable();
+      if (isAutoRefresh && hadPrev) {
+        showToast("🔄 Đã tự động cập nhật dữ liệu mới nhất!");
+      }
     } catch (err) {
-      els.tableBody.innerHTML = `<tr><td colspan="14" class="empty-cell">Không thể tải dữ liệu từ Google Cloud (${esc(err.message)}). Kiểm tra link Apps Script ở nút <b>⚙ Kết nối</b>.</td></tr>`;
+      if (!isAutoRefresh) {
+        els.tableBody.innerHTML = `<tr><td colspan="14" class="empty-cell">Không thể tải dữ liệu từ Google Cloud (${esc(err.message)}). Kiểm tra link Apps Script ở nút <b>⚙ Kết nối</b>.</td></tr>`;
+      }
     }
   }
 
@@ -289,7 +369,8 @@
     const pCnt = st.photo_files ?? 0;
     const vCnt = st.video_files ?? 0;
     els.statMedia.textContent = `${pCnt + vCnt} tệp`;
-    els.statMediaSub.textContent = `${pCnt} ảnh • ${vCnt} clip (Google Drive)`;
+    const storageLabel = state.mediaStorage === "google_drive" ? "Google Drive" : "Telegram trực tiếp";
+    els.statMediaSub.textContent = `${pCnt} ảnh • ${vCnt} clip (${storageLabel})`;
   }
 
   function renderCartonFitCell(item) {
@@ -327,11 +408,22 @@
     const list = (item.photo_slots && item.photo_slots[slotKey]) || [];
     if (!list.length) return `<span class="no-photo">—</span>`;
     return `<div class="thumb-strip">${list
-      .map(
-        (ph, idx) => `<button class="thumb-btn" type="button" data-open-lb="${item.id}" data-slot="${slotKey}" data-idx="${idx}" title="Bấm để phóng to">
+      .map((ph, idx) => {
+        if (ph.source === "telegram" && ph.tg_file_id) {
+          const cached = tgMediaCache.get(ph.tg_file_id);
+          if (cached && cached.ok && cached.data_url) {
+            return `<button class="thumb-btn" type="button" data-open-lb="${item.id}" data-slot="${slotKey}" data-idx="${idx}" title="Bấm để phóng to">
+              <img src="${cached.data_url}" loading="lazy" alt="${esc(slotKey)}" />
+            </button>`;
+          }
+          return `<button class="thumb-btn" type="button" data-open-lb="${item.id}" data-slot="${slotKey}" data-idx="${idx}" title="Bấm để phóng to">
+            <img data-tg-id="${esc(ph.tg_file_id)}" src="${TG_PLACEHOLDER_SVG}" loading="lazy" alt="${esc(slotKey)}" />
+          </button>`;
+        }
+        return `<button class="thumb-btn" type="button" data-open-lb="${item.id}" data-slot="${slotKey}" data-idx="${idx}" title="Bấm để phóng to">
           <img src="${esc(ph.thumb)}" loading="lazy" alt="${esc(slotKey)}" />
-        </button>`
-      )
+        </button>`;
+      })
       .join("")}</div>`;
   }
 
@@ -339,16 +431,19 @@
     const vids = Array.isArray(item.video_items) ? item.video_items : [];
     const clipsHtml = vids
       .map(
-        (_v, idx) => `<button class="video-thumb-btn" type="button" data-open-lb="${item.id}" data-slot="video" data-idx="${idx}" title="Bấm để xem clip đóng thùng trên Google Drive">
+        (v, idx) => `<button class="video-thumb-btn" type="button" data-open-lb="${item.id}" data-slot="video" data-idx="${idx}" title="Bấm để xem clip đóng thùng">
           <span class="video-play-icon" aria-hidden="true">▶</span>
-          <span class="video-thumb-label">Clip ${idx + 1}</span>
+          <span class="video-thumb-label">${v.source === "telegram" ? "TG Clip" : "Clip"} ${idx + 1}</span>
         </button>`
       )
       .join("");
-    const addBtn = `<button class="video-add-btn" type="button" data-upload-video="${item.id}" title="Tải thêm clip (≤ 25 MB) trực tiếp vào Google Drive">+ Thêm clip</button>`;
+    const addBtn = state.mediaStorage === "google_drive"
+      ? `<button class="video-add-btn" type="button" data-upload-video="${item.id}" title="Tải thêm clip (≤ 25 MB) trực tiếp vào Google Drive">+ Thêm clip</button>`
+      : "";
     const driveLink = item.drive_folder_url
       ? `<a class="drive-folder-link" href="${esc(item.drive_folder_url)}" target="_blank" rel="noopener">📁 Thư mục Drive</a>`
       : "";
+    if (!clipsHtml && !addBtn && !driveLink) return `<span class="no-photo">—</span>`;
     return `<div class="video-cell-wrap">${clipsHtml ? `<div class="thumb-strip">${clipsHtml}</div>` : ""}${addBtn}${driveLink}</div>`;
   }
 
@@ -397,6 +492,7 @@
       })
       .join("");
     applyColumnVisibility();
+    hydrateTelegramThumbs();
   }
 
   // --- Updates & Video Upload ---
@@ -474,9 +570,15 @@
     picker.click();
   }
 
-  // --- Lightbox (Drive Images + Drive Embedded Video Player) ---
+  // --- Lightbox (Telegram Direct Media + Drive Images/Video) ---
   function closeLightbox() {
     els.lbFrame.src = "";
+    if (els.lbVideo) {
+      els.lbVideo.pause();
+      els.lbVideo.removeAttribute("src");
+      els.lbVideo.load();
+      els.lbVideo.classList.add("hidden");
+    }
     els.lightbox.classList.add("hidden");
   }
 
@@ -490,19 +592,34 @@
       const arr = (item.photo_slots && item.photo_slots[sm.key]) || [];
       arr.forEach((ph, idx) => {
         if (sm.key === startSlot && idx === Number(startIdx)) targetIndex = list.length;
-        list.push({ type: "image", url: ph.full, download: ph.download, slotLabel: sm.label });
+        list.push({
+          type: "image",
+          source: ph.source || "drive",
+          tg_file_id: ph.tg_file_id || "",
+          url: ph.full,
+          download: ph.download,
+          slotLabel: sm.label,
+        });
       });
     });
 
     (item.video_items || []).forEach((v, idx) => {
       if (startSlot === "video" && idx === Number(startIdx)) targetIndex = list.length;
-      list.push({ type: "video", url: v.preview, download: v.download, slotLabel: `🎬 Clip đóng thùng #${idx + 1}` });
+      list.push({
+        type: "video",
+        source: v.source || "drive",
+        tg_file_id: v.tg_file_id || "",
+        url: v.preview,
+        download: v.download,
+        slotLabel: `🎬 Clip đóng thùng #${idx + 1}`,
+      });
     });
 
     if (!list.length) return;
     state.lightbox = {
       list,
       index: targetIndex,
+      itemId: item.id,
       title: `[${item.test_date}] ${item.project_name}`,
       meta: `${item.bag_type || ""} ${item.bag_size || ""} • ${item.bag_weight || ""} • ${item.bags_per_carton || ""} • Thùng: ${item.trial_carton_size || ""}`,
     };
@@ -510,11 +627,67 @@
     els.lightbox.classList.remove("hidden");
   }
 
-  function updateLightboxView() {
+  let lbLoadSeq = 0;
+  async function updateLightboxView() {
     const lb = state.lightbox;
     const cur = lb.list[lb.index];
     if (!cur) return;
+    const mySeq = ++lbLoadSeq;
 
+    els.lbTitle.textContent = lb.title;
+    els.lbSlotBadge.textContent = cur.slotLabel;
+    els.lbMeta.textContent = lb.meta;
+    els.lbCounter.textContent = `${lb.index + 1} / ${lb.list.length}`;
+    els.lbPrev.style.display = lb.list.length > 1 ? "grid" : "none";
+    els.lbNext.style.display = lb.list.length > 1 ? "grid" : "none";
+
+    // Reset all media elements first
+    els.lbFrame.classList.add("hidden");
+    els.lbFrame.src = "";
+    if (els.lbVideo) {
+      els.lbVideo.pause();
+      els.lbVideo.removeAttribute("src");
+      els.lbVideo.classList.add("hidden");
+    }
+
+    if (cur.source === "telegram" && cur.tg_file_id) {
+      if (cur.type === "video") {
+        els.lbImg.classList.add("hidden");
+        els.lbImg.src = "";
+        els.lbDownload.textContent = "↓ Tải clip";
+        showToast("⏳ Đang tải clip từ Telegram...");
+        const res = await fetchTelegramMedia(cur.tg_file_id);
+        if (mySeq !== lbLoadSeq) return;
+        if (!res || !res.ok || !res.data_url) {
+          showToast(res && res.too_large
+            ? `⚠️ Clip > 15 MB: Gõ /anh_test ${lb.itemId} trên Telegram để xem mượt nhất!`
+            : `⚠️ ${(res && res.error) || "Không tải được clip từ Telegram"}`);
+          return;
+        }
+        if (els.lbVideo) {
+          els.lbVideo.src = res.data_url;
+          els.lbVideo.classList.remove("hidden");
+        }
+        els.lbDownload.href = res.data_url;
+        els.lbDownload.setAttribute("download", `clip_${lb.itemId}.mp4`);
+      } else {
+        els.lbImg.classList.remove("hidden");
+        els.lbImg.src = TG_PLACEHOLDER_SVG;
+        els.lbDownload.textContent = "↓ Tải ảnh";
+        const res = await fetchTelegramMedia(cur.tg_file_id);
+        if (mySeq !== lbLoadSeq) return;
+        if (res && res.ok && res.data_url) {
+          els.lbImg.src = res.data_url;
+          els.lbDownload.href = res.data_url;
+          els.lbDownload.setAttribute("download", `photo_${lb.itemId}.jpg`);
+        } else {
+          showToast(`⚠️ ${(res && res.error) || "Không tải được ảnh từ Telegram"}`);
+        }
+      }
+      return;
+    }
+
+    els.lbDownload.removeAttribute("download");
     if (cur.type === "video") {
       els.lbImg.classList.add("hidden");
       els.lbImg.src = "";
@@ -522,19 +695,11 @@
       els.lbFrame.src = cur.url;
       els.lbDownload.textContent = "↓ Tải clip";
     } else {
-      els.lbFrame.classList.add("hidden");
-      els.lbFrame.src = "";
       els.lbImg.classList.remove("hidden");
       els.lbImg.src = cur.url;
       els.lbDownload.textContent = "↓ Tải ảnh";
     }
     els.lbDownload.href = cur.download || cur.url;
-    els.lbTitle.textContent = lb.title;
-    els.lbSlotBadge.textContent = cur.slotLabel;
-    els.lbMeta.textContent = lb.meta;
-    els.lbCounter.textContent = `${lb.index + 1} / ${lb.list.length}`;
-    els.lbPrev.style.display = lb.list.length > 1 ? "grid" : "none";
-    els.lbNext.style.display = lb.list.length > 1 ? "grid" : "none";
   }
 
   // --- Edit & Delete ---
@@ -772,8 +937,9 @@
 
   buildColumnPicker();
   applyColumnVisibility();
-  fetchTests();
+  fetchTests(false);
   setInterval(() => {
+    if (document.visibilityState !== "visible") return;
     const activeEl = document.activeElement;
     const typingInline = activeEl && activeEl.matches && activeEl.matches("input[data-new-carton-input]");
     if (
@@ -784,7 +950,7 @@
       els.authModal.classList.contains("hidden") &&
       els.lightbox.classList.contains("hidden")
     ) {
-      fetchTests();
+      fetchTests(true);
     }
-  }, 25000);
+  }, 10000);
 })();
