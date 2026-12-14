@@ -45,6 +45,8 @@
     password: (function () {
       try { return sessionStorage.getItem(PWD_STORAGE_KEY) || ''; } catch (_) { return ''; }
     })(),
+    role: 'viewer',
+    authMode: 'viewer',
     mediaStorage: 'telegram_direct',
     projects: [],
     draftCount: 0,
@@ -60,6 +62,10 @@
     lastKnownSignature: '',
     pollTimer: null
   };
+
+  function isAdmin() {
+    return ArchiveState.role === 'admin';
+  }
 
   // Cache ảnh/clip lấy trực tiếp từ Telegram
   const tgMediaCache = new Map();
@@ -101,7 +107,7 @@
     return new Date().toISOString().slice(0, 10).replace(/-/g, '');
   }
 
-  // --- Modal nhập mật khẩu Cloud (nếu Apps Script bật WEB_PASSWORD) ---
+  // --- Modal nhập mật khẩu Cloud (Phân quyền Người xem & Admin) ---
   function ensureAuthOverlay() {
     let el = document.getElementById('cloudAuthOverlay');
     if (el) return el;
@@ -111,16 +117,19 @@
     el.innerHTML = `
       <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
         <div class="flex items-center justify-between">
-          <h3 class="text-base font-bold text-slate-900">🔒 Nhập mật khẩu Cloud 24/7</h3>
+          <h3 id="cloudAuthTitle" class="text-base font-bold text-slate-900">🔒 Đăng nhập Cloud 24/7</h3>
           <button type="button" id="btnCloseCloudAuth" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">×</button>
         </div>
-        <p class="text-xs text-slate-500">Nhập mật khẩu bảo vệ bảng dự án (mặc định bạn đặt trong <code>WEB_PASSWORD</code> của Apps Script) để đồng bộ dự án &amp; ảnh từ Telegram.</p>
+        <p id="cloudAuthDesc" class="text-xs text-slate-500 leading-relaxed">
+          • Nhập mật khẩu <strong>Người xem</strong> để xem &amp; lọc dự án.<br>
+          • Nhập mật khẩu <strong>Admin</strong> để mở khóa Thêm / Sửa / Xóa &amp; nhập Thùng đề xuất.
+        </p>
         <form id="cloudAuthForm" class="space-y-3">
-          <input id="cloudAuthInput" type="password" required placeholder="Nhập mật khẩu (vd: 123456)..."
+          <input id="cloudAuthInput" type="password" required placeholder="Nhập mật khẩu..."
             class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <div id="cloudAuthErr" class="hidden text-xs font-semibold text-rose-600">Mật khẩu chưa đúng, vui lòng thử lại.</div>
-          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition">
-            Mở khóa &amp; Đồng bộ ngay
+          <button type="submit" id="cloudAuthSubmitBtn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition">
+            Xác nhận &amp; Đồng bộ ngay
           </button>
         </form>
       </div>`;
@@ -130,23 +139,66 @@
       e.preventDefault();
       const inp = document.getElementById('cloudAuthInput');
       const errEl = document.getElementById('cloudAuthErr');
+      const prevPwd = ArchiveState.password;
       ArchiveState.password = (inp.value || '').trim();
       try { sessionStorage.setItem(PWD_STORAGE_KEY, ArchiveState.password); } catch (_) {}
       errEl.classList.add('hidden');
+
       const ok = await fetchProjects(false);
-      if (ok) {
-        el.classList.add('hidden');
-      } else {
+      if (!ok) {
+        ArchiveState.password = prevPwd;
+        try { sessionStorage.setItem(PWD_STORAGE_KEY, prevPwd); } catch (_) {}
+        errEl.textContent = 'Mật khẩu chưa đúng, vui lòng thử lại.';
         errEl.classList.remove('hidden');
+        return;
+      }
+
+      if (ArchiveState.authMode === 'admin' && !isAdmin()) {
+        errEl.textContent = 'Đây là mật khẩu Người xem. Hãy nhập mật khẩu Admin (WEB_ADMIN_PASSWORD) để mở quyền chỉnh sửa!';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      inp.value = '';
+      el.classList.add('hidden');
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          isAdmin() ? '👑 Đã mở khóa quyền Admin (Chỉnh sửa & Nhập thùng đề xuất)!' : '👁️ Đã đăng nhập chế độ Người xem.',
+          'success'
+        );
       }
     });
     return el;
   }
 
-  function showAuthOverlay() {
+  function showAuthOverlay(mode = 'viewer') {
+    ArchiveState.authMode = mode;
     const el = ensureAuthOverlay();
+    const titleEl = document.getElementById('cloudAuthTitle');
+    const descEl = document.getElementById('cloudAuthDesc');
+    const inp = document.getElementById('cloudAuthInput');
+    const errEl = document.getElementById('cloudAuthErr');
+    if (errEl) errEl.classList.add('hidden');
+    if (inp) inp.value = '';
+
+    if (mode === 'admin') {
+      if (titleEl) titleEl.textContent = '👑 Đăng nhập quyền Admin';
+      if (descEl) {
+        descEl.innerHTML =
+          'Nhập mật khẩu <strong>Admin</strong> (<code>WEB_ADMIN_PASSWORD</code> trong Apps Script) để mở quyền Thêm / Sửa / Xóa và nhập cột <strong>Thùng Đề Xuất</strong>.';
+      }
+      if (inp) inp.placeholder = 'Nhập mật khẩu Admin...';
+    } else {
+      if (titleEl) titleEl.textContent = '🔒 Đăng nhập Cloud 24/7';
+      if (descEl) {
+        descEl.innerHTML =
+          '• Nhập mật khẩu <strong>Người xem</strong> để xem &amp; lọc dự án.<br>• Nhập mật khẩu <strong>Admin</strong> để mở quyền chỉnh sửa &amp; nhập Thùng đề xuất.';
+      }
+      if (inp) inp.placeholder = 'Nhập mật khẩu Người xem hoặc Admin...';
+    }
+
     el.classList.remove('hidden');
-    setTimeout(() => document.getElementById('cloudAuthInput')?.focus(), 50);
+    setTimeout(() => inp?.focus(), 50);
   }
 
   // --- Gửi POST text/plain tới Google Apps Script (tránh lỗi CORS preflight) ---
@@ -159,8 +211,12 @@
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     if (data.auth_required) {
-      showAuthOverlay();
+      showAuthOverlay('viewer');
       throw new Error('Cần nhập mật khẩu Cloud 24/7');
+    }
+    if (data.admin_required) {
+      showAuthOverlay('admin');
+      throw new Error(data.error || 'Chỉ Admin mới có quyền chỉnh sửa!');
     }
     if (data.error) throw new Error(data.error);
     return data;
@@ -291,6 +347,124 @@
     }
   }
 
+  // --- Cập nhật giao diện theo Phân quyền (Người xem vs Admin) ---
+  function updateRoleUI() {
+    const admin = isAdmin();
+    const badge = document.getElementById('webRoleBadge');
+    const toggleBtn = document.getElementById('btnToggleAdminLogin');
+    const btnSaveSpec = document.getElementById('btnSaveSpecToProjects');
+    const btnNewProj = document.getElementById('btnOpenNewProjectModal');
+    const thActions = document.getElementById('thTableActions');
+
+    if (badge) {
+      if (admin) {
+        badge.className =
+          'inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-amber-400/20 border border-amber-400 text-amber-200';
+        badge.textContent = '👑 Quyền Admin (Chỉnh sửa)';
+      } else {
+        badge.className =
+          'inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-slate-800/90 border border-slate-600 text-slate-200';
+        badge.textContent = '👁️ Chế độ Người xem';
+      }
+    }
+
+    if (toggleBtn) {
+      if (admin) {
+        toggleBtn.className =
+          'text-xs bg-slate-700 hover:bg-slate-600 text-amber-200 border border-amber-400/50 px-3.5 py-2 rounded-xl font-bold shadow transition';
+        toggleBtn.textContent = '🔓 Thoát Admin';
+      } else {
+        toggleBtn.className =
+          'text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-2 rounded-xl font-bold shadow transition';
+        toggleBtn.textContent = '🔑 Đăng nhập Admin';
+      }
+    }
+
+    if (btnSaveSpec) btnSaveSpec.classList.toggle('hidden', !admin);
+    if (btnNewProj) btnNewProj.classList.toggle('hidden', !admin);
+    if (thActions) thActions.classList.toggle('hidden', !admin);
+  }
+
+  function updateStatFilterCardsUI() {
+    const active = ArchiveState.filterFit || 'all';
+    document.querySelectorAll('#tabProjects [data-stat-filter]').forEach(btn => {
+      const val = btn.getAttribute('data-stat-filter');
+      const isSelected = val === active;
+      if (val === 'all') {
+        btn.className = isSelected
+          ? 'stat-filter-card text-left bg-slate-50 p-4 rounded-2xl border-2 border-slate-900 ring-2 ring-slate-900/15 shadow-md transition cursor-pointer'
+          : 'stat-filter-card text-left bg-white p-4 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-400 hover:shadow-md transition cursor-pointer';
+      } else if (val === 'fit') {
+        btn.className = isSelected
+          ? 'stat-filter-card text-left bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-600 ring-2 ring-emerald-500/20 shadow-md transition cursor-pointer'
+          : 'stat-filter-card text-left bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm hover:border-emerald-400 hover:shadow-md transition cursor-pointer';
+      } else if (val === 'not_fit') {
+        btn.className = isSelected
+          ? 'stat-filter-card text-left bg-rose-50/70 p-4 rounded-2xl border-2 border-rose-600 ring-2 ring-rose-500/20 shadow-md transition cursor-pointer'
+          : 'stat-filter-card text-left bg-white p-4 rounded-2xl border border-rose-200 shadow-sm hover:border-rose-400 hover:shadow-md transition cursor-pointer';
+      }
+    });
+  }
+
+  function applyStatFilter(fitVal) {
+    ArchiveState.filterFit = fitVal || 'all';
+    const sel = document.getElementById('projectsFitFilterSelect');
+    if (sel) sel.value = ArchiveState.filterFit;
+    updateStatFilterCardsUI();
+    renderProjectsView();
+  }
+
+  // --- Admin: Lưu nhanh trạng thái Vừa / Không vừa & Size thùng đề xuất ---
+  async function quickUpdateCartonFit(projectId, newFit) {
+    if (!isAdmin()) {
+      showAuthOverlay('admin');
+      return;
+    }
+    const proj = ArchiveState.projects.find(p => p.id === String(projectId));
+    if (!proj) return;
+    try {
+      const updates = { carton_fit: newFit };
+      if (newFit === 'fit') updates.required_carton_size = '';
+      await gasPost({ api_action: 'update', id: Number(projectId), updates });
+      await fetchProjects(false);
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          newFit === 'fit'
+            ? `✅ Đã đánh dấu #${projectId} là Thùng Vừa!`
+            : `⚠ Đã đánh dấu #${projectId} là Không Vừa — hãy nhập size thùng đề xuất!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không cập nhật được: ' + err.message);
+    }
+  }
+
+  async function quickSaveSuggestedCarton(projectId, btnEl) {
+    if (!isAdmin()) {
+      showAuthOverlay('admin');
+      return;
+    }
+    const input = document.querySelector(`[data-suggested-input="${CSS.escape(String(projectId))}"]`);
+    const val = (input ? input.value : '').trim();
+    if (btnEl) btnEl.disabled = true;
+    try {
+      await gasPost({
+        api_action: 'update',
+        id: Number(projectId),
+        updates: { carton_fit: 'not_fit', required_carton_size: val }
+      });
+      await fetchProjects(false);
+      if (typeof window.showToast === 'function') {
+        window.showToast(`✅ Đã lưu thùng đề xuất cho dự án #${projectId}!`, 'success');
+      }
+    } catch (err) {
+      alert('Không lưu được thùng đề xuất: ' + err.message);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
   // --- Gọi Cloud API lấy danh sách dự án ---
   async function fetchProjects(silent = false) {
     try {
@@ -302,12 +476,15 @@
 
       if (data.auth_required) {
         updateBotBadgeUI({ connected: false, lastError: 'Cần nhập mật khẩu Cloud 24/7' });
-        if (!silent) showAuthOverlay();
+        if (!silent) showAuthOverlay('viewer');
         return false;
       }
       if (!data.ok) throw new Error(data.error || 'Lỗi phản hồi Cloud');
 
+      const prevRole = ArchiveState.role;
+      ArchiveState.role = data.role === 'admin' ? 'admin' : 'viewer';
       ArchiveState.mediaStorage = data.media_storage || 'telegram_direct';
+      updateRoleUI();
       updateBotBadgeUI({
         connected: true,
         botUsername: 'test_tui_baobi_bot',
@@ -318,7 +495,7 @@
       const sig = JSON.stringify(
         mapped.map(p => `${p.id}_${p.projectName}_${p.cartonFit}_${p.suggestedCartonSize}_${p.updatedAt}_${p.media.length}`)
       );
-      const isChanged = sig !== ArchiveState.lastKnownSignature;
+      const isChanged = sig !== ArchiveState.lastKnownSignature || prevRole !== ArchiveState.role;
       const hadPrevious = ArchiveState.lastKnownSignature !== '';
 
       ArchiveState.projects = mapped;
@@ -326,9 +503,10 @@
       ArchiveState.lastKnownSignature = sig;
 
       updateProjectCountBadge();
+      updateStatFilterCardsUI();
       if (isChanged || !silent) {
         renderProjectsView();
-        if (isChanged && hadPrevious && typeof window.showToast === 'function') {
+        if (isChanged && hadPrevious && prevRole === ArchiveState.role && typeof window.showToast === 'function') {
           window.showToast('📩 Đã tự động đồng bộ dự án & ảnh mới từ Telegram!', 'success');
         }
       }
@@ -366,16 +544,13 @@
     const totalEl = document.getElementById('statProjectsTotal');
     const fitEl = document.getElementById('statProjectsFit');
     const notFitEl = document.getElementById('statProjectsNotFit');
-    const mediaEl = document.getElementById('statProjectsMedia');
 
     const fitCount = ArchiveState.projects.filter(p => p.cartonFit === 'fit').length;
     const notFitCount = ArchiveState.projects.filter(p => p.cartonFit === 'not_fit').length;
-    const mediaCount = ArchiveState.projects.reduce((acc, p) => acc + ((p.media && p.media.length) || 0), 0);
 
     if (totalEl) totalEl.textContent = count;
     if (fitEl) fitEl.textContent = fitCount;
     if (notFitEl) notFitEl.textContent = notFitCount;
-    if (mediaEl) mediaEl.textContent = mediaCount;
   }
 
   function updateBotBadgeUI(botStatus) {
@@ -544,12 +719,39 @@
             ? `${escapeHtml(p.bagWeight)} <span class="text-blue-700 font-bold">(${escapeHtml(p.bagsPerCarton)})</span>`
             : escapeHtml(p.bagWeight);
 
+        const admin = isAdmin();
+        const adminFitToggleHtml = admin
+          ? `<div class="mt-2 flex items-center gap-1.5 text-[11px]">
+               <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-lg font-bold border transition ${
+                 p.cartonFit === 'fit'
+                   ? 'bg-emerald-600 text-white border-emerald-600'
+                   : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+               }">✔ Vừa</button>
+               <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="not_fit" class="px-2 py-0.5 rounded-lg font-bold border transition ${
+                 p.cartonFit === 'not_fit'
+                   ? 'bg-rose-600 text-white border-rose-600'
+                   : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+               }">✘ Không vừa</button>
+             </div>`
+          : '';
+
         const notFitSuggestionBox =
           p.cartonFit === 'not_fit'
-            ? `<div class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs">
-                 <div class="font-bold text-rose-800">⚠ Thùng không vừa</div>
-                 <div class="text-rose-700 mt-0.5">👉 <strong>Kích thước thùng mới yêu cầu:</strong> <span class="font-mono font-bold underline">${escapeHtml(p.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
-               </div>`
+            ? admin
+              ? `<div class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-1.5">
+                   <div class="font-bold text-rose-800">⚠ Thùng không vừa — Nhập thùng đề xuất:</div>
+                   <div class="flex items-center gap-1.5">
+                     <input type="text" data-suggested-input="${escapeHtml(p.id)}" value="${escapeHtml(p.suggestedCartonSize || '')}" placeholder="VD: 44 x 32 x 29 cm"
+                       class="flex-1 min-w-0 bg-white border border-rose-300 rounded-lg px-2.5 py-1 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400">
+                     <button type="button" data-save-suggested="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] whitespace-nowrap transition">
+                       Lưu
+                     </button>
+                   </div>
+                 </div>`
+              : `<div class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs">
+                   <div class="font-bold text-rose-800">⚠ Thùng không vừa</div>
+                   <div class="text-rose-700 mt-0.5">👉 <strong>Thùng đề xuất:</strong> <span class="font-mono font-bold underline">${escapeHtml(p.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
+                 </div>`
             : `<div class="mt-2 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[11px] text-emerald-800">
                  <strong>Đánh giá thùng:</strong> ${escapeHtml(p.cartonEvaluation)}
                </div>`;
@@ -599,6 +801,7 @@
                   </div>
                 </div>
 
+                ${adminFitToggleHtml}
                 ${notFitSuggestionBox}
 
                 ${
@@ -610,10 +813,14 @@
 
               <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                 <span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
-                  <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
-                </div>
+                ${
+                  admin
+                    ? `<div class="flex items-center gap-1.5">
+                         <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
+                         <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
+                       </div>`
+                    : `<span class="text-[10px] text-slate-400">Chỉ xem</span>`
+                }
               </div>
             </div>
           </article>
@@ -623,18 +830,54 @@
   }
 
   function renderTableRows(list, tbody) {
+    const admin = isAdmin();
+    const thActions = document.getElementById('thTableActions');
+    if (thActions) thActions.classList.toggle('hidden', !admin);
+
     tbody.innerHTML = list
       .map(p => {
         const media = p.media || [];
-        const suggestionHtml =
-          p.cartonFit === 'not_fit'
-            ? `<div class="text-rose-700 font-semibold mt-0.5">Đề xuất: <span class="font-mono underline">${escapeHtml(p.suggestedCartonSize || 'Chưa nhập')}</span></div>`
-            : `<div class="text-slate-500 text-[11px] mt-0.5">${escapeHtml(p.cartonEvaluation || '')}</div>`;
+        const fitCellHtml = admin
+          ? `<div class="flex flex-col gap-1">
+               <div class="flex items-center gap-1">
+                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border transition ${
+                   p.cartonFit === 'fit'
+                     ? 'bg-emerald-600 text-white border-emerald-600'
+                     : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                 }">✔ Vừa</button>
+                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="not_fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border transition ${
+                   p.cartonFit === 'not_fit'
+                     ? 'bg-rose-600 text-white border-rose-600'
+                     : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+                 }">✘ Không vừa</button>
+               </div>
+             </div>`
+          : buildFitBadgeHtml(p);
+
+        let suggestedCellHtml = `<span class="text-slate-400 text-[11px]">—</span>`;
+        if (p.cartonFit === 'not_fit') {
+          suggestedCellHtml = admin
+            ? `<div class="flex items-center gap-1 min-w-[190px]">
+                 <input type="text" data-suggested-input="${escapeHtml(p.id)}" value="${escapeHtml(p.suggestedCartonSize || '')}" placeholder="Nhập thùng đề xuất..."
+                   class="w-full bg-rose-50/70 border border-rose-300 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400">
+                 <button type="button" data-save-suggested="${escapeHtml(p.id)}" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] whitespace-nowrap transition">
+                   Lưu
+                 </button>
+               </div>`
+            : `<span class="font-mono font-bold text-rose-700">${escapeHtml(p.suggestedCartonSize || 'Chưa đề xuất')}</span>`;
+        }
 
         const mediaBtn =
           media.length > 0
             ? `<button type="button" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="0" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[11px]">Xem ${media.length} tệp</button>`
             : `<span class="text-slate-400 text-[11px]">--</span>`;
+
+        const actionsTd = admin
+          ? `<td class="p-3 text-right whitespace-nowrap">
+               <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:underline font-semibold mr-2">Sửa</button>
+               <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:underline font-semibold">Xóa</button>
+             </td>`
+          : '';
 
         return `
           <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition">
@@ -650,15 +893,10 @@
               <div class="text-[11px] text-blue-600 font-bold">${escapeHtml(p.bagsPerCarton)}</div>
             </td>
             <td class="p-3 font-mono font-semibold">${escapeHtml(p.cartonSize)}</td>
-            <td class="p-3">
-              ${buildFitBadgeHtml(p)}
-              ${suggestionHtml}
-            </td>
+            <td class="p-3">${fitCellHtml}</td>
+            <td class="p-3">${suggestedCellHtml}</td>
             <td class="p-3">${mediaBtn}</td>
-            <td class="p-3 text-right whitespace-nowrap">
-              <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:underline font-semibold mr-2">Sửa</button>
-              <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:underline font-semibold">Xóa</button>
-            </td>
+            ${actionsTd}
           </tr>
         `;
       })
@@ -869,10 +1107,50 @@
       const res = await fetchTelegramMedia(item.tg_file_id);
       if (mySeq !== lightboxSeq) return;
       if (!res || !res.ok || !res.data_url) {
-        const msg = res && res.too_large
-          ? `Clip > 15 MB — Gõ /anh_test ${ArchiveState.lightboxProjectId} trên Telegram để xem mượt nhất!`
-          : (res && res.error) || 'Không tải được từ Telegram';
-        stage.innerHTML = `<div class="text-amber-300 text-sm font-semibold p-6 text-center max-w-md">${escapeHtml(msg)}</div>`;
+        const isVideo = item.type === 'video';
+        const msg = (res && res.error) || 'Không tải được từ Telegram (có thể clip > 20 MB).';
+        stage.innerHTML = `
+          <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-6 text-center max-w-md space-y-4 shadow-2xl">
+            <div class="text-3xl">${isVideo ? '🎬' : '🖼️'}</div>
+            <div class="text-amber-300 text-sm font-bold leading-relaxed">${escapeHtml(msg)}</div>
+            ${
+              isVideo
+                ? `<div class="space-y-2.5 pt-1">
+                     <button type="button" id="btnSendClipToTg" class="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm shadow-lg transition">
+                       📲 Gửi clip gốc về Telegram để xem ngay
+                     </button>
+                     <div id="sendClipStatus" class="text-xs text-slate-300 min-h-[16px]"></div>
+                     <a href="https://t.me/test_tui_baobi_bot" target="_blank" rel="noopener" class="inline-block text-xs text-sky-300 hover:text-sky-200 underline font-semibold">
+                       Mở @test_tui_baobi_bot trên Telegram ↗
+                     </a>
+                   </div>`
+                : ''
+            }
+          </div>`;
+
+        const sendBtn = document.getElementById('btnSendClipToTg');
+        if (sendBtn) {
+          sendBtn.addEventListener('click', async () => {
+            const st = document.getElementById('sendClipStatus');
+            sendBtn.disabled = true;
+            sendBtn.textContent = '⏳ Đang gửi clip gốc về Telegram...';
+            if (st) st.textContent = '';
+            try {
+              await gasPost({
+                api_action: 'send_clip_to_tg',
+                file_id: item.tg_file_id,
+                rec_id: ArchiveState.lightboxProjectId
+              });
+              sendBtn.textContent = '✅ Đã gửi clip về Telegram!';
+              sendBtn.className = 'w-full py-2.5 px-4 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm shadow-lg';
+              if (st) st.textContent = 'Hãy mở Telegram (@test_tui_baobi_bot hoặc nhóm đã cài) để xem clip Full HD ngay!';
+            } catch (err) {
+              sendBtn.disabled = false;
+              sendBtn.textContent = '📲 Thử gửi lại về Telegram';
+              if (st) st.innerHTML = `<span class="text-rose-400 font-semibold">${escapeHtml(err.message)}</span>`;
+            }
+          });
+        }
         return;
       }
       if (item.type === 'video') {
@@ -900,13 +1178,34 @@
 
   // --- Khởi tạo sự kiện ---
   function bindProjectsArchiveEvents() {
+    document.getElementById('btnToggleAdminLogin')?.addEventListener('click', async () => {
+      if (isAdmin()) {
+        // Thoát quyền Admin về chế độ Người xem
+        ArchiveState.role = 'viewer';
+        ArchiveState.password = '';
+        try { sessionStorage.removeItem(PWD_STORAGE_KEY); } catch (_) {}
+        updateRoleUI();
+        const ok = await fetchProjects(false);
+        if (ok && typeof window.showToast === 'function') {
+          window.showToast('👁️ Đã chuyển về chế độ Người xem (chỉ xem).', 'info');
+        }
+      } else {
+        showAuthOverlay('admin');
+      }
+    });
+
     document.getElementById('btnSyncTelegramNow')?.addEventListener('click', triggerManualSync);
-    document.getElementById('btnOpenNewProjectModal')?.addEventListener('click', () => openProjectModal(null));
+    document.getElementById('btnOpenNewProjectModal')?.addEventListener('click', () => {
+      if (!isAdmin()) { showAuthOverlay('admin'); return; }
+      openProjectModal(null);
+    });
     document.getElementById('btnSaveCurrentSimToProjects')?.addEventListener('click', () => {
       document.querySelector('[data-tab-target="tabProjects"]')?.click();
+      if (!isAdmin()) { showAuthOverlay('admin'); return; }
       openModalFromCurrentSimulation();
     });
     document.getElementById('btnSaveSpecToProjects')?.addEventListener('click', () => {
+      if (!isAdmin()) { showAuthOverlay('admin'); return; }
       openModalFromCurrentSimulation();
     });
 
@@ -915,8 +1214,7 @@
       renderProjectsView();
     });
     document.getElementById('projectsFitFilterSelect')?.addEventListener('change', e => {
-      ArchiveState.filterFit = e.target.value;
-      renderProjectsView();
+      applyStatFilter(e.target.value);
     });
     document.getElementById('chkShowDraftProjects')?.addEventListener('change', e => {
       ArchiveState.showDrafts = e.target.checked;
@@ -962,7 +1260,28 @@
       document.getElementById('modalProjectForm').classList.add('hidden');
     });
 
-    document.getElementById('tabProjects')?.addEventListener('click', e => {
+    const tabEl = document.getElementById('tabProjects');
+    tabEl?.addEventListener('click', e => {
+      const statBtn = e.target.closest('[data-stat-filter]');
+      if (statBtn) {
+        applyStatFilter(statBtn.getAttribute('data-stat-filter'));
+        return;
+      }
+
+      const quickFitBtn = e.target.closest('[data-quick-fit]');
+      if (quickFitBtn) {
+        const pid = quickFitBtn.getAttribute('data-quick-fit');
+        const fitVal = quickFitBtn.getAttribute('data-fit-val');
+        quickUpdateCartonFit(pid, fitVal);
+        return;
+      }
+
+      const saveSugBtn = e.target.closest('[data-save-suggested]');
+      if (saveSugBtn) {
+        quickSaveSuggestedCarton(saveSugBtn.getAttribute('data-save-suggested'), saveSugBtn);
+        return;
+      }
+
       const galleryBtn = e.target.closest('[data-open-gallery]');
       if (galleryBtn) {
         const pid = galleryBtn.getAttribute('data-open-gallery');
@@ -973,6 +1292,7 @@
 
       const editBtn = e.target.closest('[data-edit-project]');
       if (editBtn) {
+        if (!isAdmin()) { showAuthOverlay('admin'); return; }
         const pid = editBtn.getAttribute('data-edit-project');
         const proj = ArchiveState.projects.find(p => p.id === String(pid));
         if (proj) openProjectModal(proj);
@@ -981,7 +1301,18 @@
 
       const delBtn = e.target.closest('[data-delete-project]');
       if (delBtn) {
+        if (!isAdmin()) { showAuthOverlay('admin'); return; }
         deleteProjectById(delBtn.getAttribute('data-delete-project'));
+      }
+    });
+
+    // Nhấn Enter trong ô Thùng Đề Xuất để lưu ngay
+    tabEl?.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target && e.target.hasAttribute('data-suggested-input')) {
+        e.preventDefault();
+        const pid = e.target.getAttribute('data-suggested-input');
+        const btn = tabEl.querySelector(`[data-save-suggested="${CSS.escape(String(pid))}"]`);
+        quickSaveSuggestedCarton(pid, btn);
       }
     });
 
@@ -1001,14 +1332,17 @@
 
   window.addEventListener('DOMContentLoaded', async () => {
     bindProjectsArchiveEvents();
+    updateRoleUI();
+    updateStatFilterCardsUI();
     await fetchProjects(false);
 
-    // Tự động đồng bộ mỗi 10 giây khi đang mở tab (không chớp màn hình)
+    // Tự động đồng bộ mỗi 10 giây khi đang mở tab (không chớp màn hình & không làm mất chữ đang gõ)
     ArchiveState.pollTimer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const modalOpen = !document.getElementById('modalProjectForm')?.classList.contains('hidden');
       const lbOpen = !document.getElementById('modalMediaLightbox')?.classList.contains('hidden');
-      if (!modalOpen && !lbOpen) {
+      const isTypingSuggested = document.activeElement && document.activeElement.hasAttribute('data-suggested-input');
+      if (!modalOpen && !lbOpen && !isTypingSuggested) {
         fetchProjects(true);
       }
     }, 10000);
