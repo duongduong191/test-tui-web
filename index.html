@@ -1,311 +1,1413 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Theo Dõi Test Túi Bao Bì &amp; Thùng Carton — Cloud 24/7</title>
-  <meta name="description" content="Hệ thống theo dõi trực tuyến 24/7 tiến độ kiểm thử túi bao bì, kích thước thùng carton, ảnh mẫu và clip đóng thùng trên Google Drive & GitHub Pages." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiểm Soát Túi, Thùng Carton & Tối Ưu Pallet | Packaging Optimizer</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+              900: '#1e3a8a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Offline / Online Libraries -->
+  <script src="three.min.js"></script>
+  <script src="OrbitControls.js"></script>
+  <script src="lucide.min.js"></script>
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">TB</div>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
+
+  <!-- ======================================================================
+       HEADER THANH ĐIỀU HƯỚNG
+       ====================================================================== -->
+  <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-md">
+          <i data-lucide="package" class="w-6 h-6 text-white"></i>
+        </div>
         <div>
-          <h1>Kiểm Thử Túi Bao Bì &amp; Thùng Carton</h1>
-          <p class="subtitle">Cloud 24/7 (GitHub Pages + Google Drive) • Chạy độc lập kể cả khi máy tính tắt</p>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Hệ Thống Thử Túi, Đóng Thùng & Tối Ưu Pallet
+            <span class="text-[10px] uppercase font-semibold bg-blue-500/30 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded">v2.5 Pro</span>
+          </h1>
+          <p class="text-xs text-slate-400">Thiết kế kích thước túi • Kiểm tra thùng carton • Tối ưu xếp Pallet (1200x1000, 800x1200 & 800x1000)</p>
         </div>
       </div>
-      <div class="topbar-actions">
-        <span id="liveBadge" class="live-indicator" title="Đang kết nối Google Cloud 24/7">
-          <span class="dot"></span> Cloud 24/7
-        </span>
-        <button id="apiConfigBtn" class="btn btn-secondary btn-sm" type="button" title="Đổi link kết nối Google Apps Script">⚙ Kết nối</button>
-        <button id="refreshBtn" class="btn btn-secondary" type="button">↻ Làm mới</button>
-        <a id="driveRootBtn" class="btn btn-secondary hidden" href="#" target="_blank" rel="noopener">📁 Kho Drive</a>
-        <button id="exportBtn" class="btn btn-primary" type="button">↓ Tải Excel (.xlsx)</button>
+
+      <!-- Quick Action Buttons -->
+      <div class="flex items-center gap-2">
+        <button id="btnSaveCurrentSimToProjects" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 shadow transition" title="Lưu kết quả đang thử nghiệm vào Thư mục Dự Án Đã Thực Hiện">
+          <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Lưu Vào Dự Án</span>
+        </button>
+        <button id="btnExportJson" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Lưu Cấu Hình</span>
+        </button>
+        <button id="btnPrintSpec" class="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg font-medium flex items-center gap-1.5 shadow transition">
+          <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+          <span>In Bảng Spec</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- TABS NAVIGATION BAR -->
+    <div class="border-t border-slate-800 bg-slate-900/90 backdrop-blur">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-3 overflow-x-auto">
+        <button data-tab-target="tabBag" class="py-3 px-3 sm:px-3.5 border-b-2 border-blue-500 text-blue-400 font-semibold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+          <span>1. Thử Kích Thước Túi</span>
+        </button>
+        <button data-tab-target="tabCarton" class="py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="box" class="w-4 h-4"></i>
+          <span>2. Thử Đóng Thùng Carton</span>
+        </button>
+        <button data-tab-target="tabPallet" class="py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+          <span>3. Tối Ưu Xếp Pallet</span>
+        </button>
+        <button data-tab-target="tabSpecSheet" class="py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+          <span>4. Bảng Spec Quy Cách</span>
+        </button>
+        <button data-tab-target="tabProjects" class="py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="folder-kanban" class="w-4 h-4 text-sky-400"></i>
+          <span>5. Dự Án Đã Thực Hiện</span>
+          <span id="navProjectsCountBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">0</span>
+        </button>
+        <button data-tab-target="tabCartonManager" class="py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition ml-auto">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Quản Lý Thùng</span>
+        </button>
       </div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- KPI Summary -->
-    <section class="kpi-grid" aria-label="Tổng quan nhanh">
-      <article class="kpi-card">
-        <div class="kpi-label">Tổng dự án đã test</div>
-        <div class="kpi-value" id="statTotal">0</div>
-        <div class="kpi-sub">Lưu trên Google Sheets 24/7</div>
-      </article>
-      <article class="kpi-card kpi-fit">
-        <div class="kpi-label">Thùng thử đạt (Vừa)</div>
-        <div class="kpi-value" id="statFit">0</div>
-        <div class="kpi-sub">Sẵn sàng chốt sản xuất</div>
-      </article>
-      <article class="kpi-card kpi-fail">
-        <div class="kpi-label">Thùng không vừa (Cần đổi)</div>
-        <div class="kpi-value" id="statNotFit">0</div>
-        <div class="kpi-sub">Nhập loại thùng mới kế bên</div>
-      </article>
-      <article class="kpi-card">
-        <div class="kpi-label">Kho ảnh &amp; Clip trên Drive</div>
-        <div class="kpi-value" id="statMedia">0</div>
-        <div class="kpi-sub" id="statMediaSub">0 ảnh • 0 clip (Google Drive)</div>
-      </article>
-    </section>
+  <!-- ======================================================================
+       MAIN CONTENT CONTAINER
+       ====================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
 
-    <!-- Toolbar -->
-    <section class="toolbar" aria-label="Tìm kiếm, bộ lọc và chọn cột">
-      <div class="search-wrap">
-        <input
-          id="searchInput"
-          type="search"
-          placeholder="Tìm nhanh tên dự án (WTO, Simplot, METRO...), ngày, loại túi, size thùng..."
-          autocomplete="off"
-        />
+    <!-- TAB 1: THỬ VÀ TÍNH TOÁN KÍCH THƯỚC TÚI -->
+    <section id="tabBag" class="tab-content-panel space-y-6">
+      <!-- Banner Hướng dẫn nhanh -->
+      <div class="bg-gradient-to-r from-amber-950 via-slate-900 to-blue-950 rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold flex items-center gap-2">
+            <span>🥭 Bước 1: Thử Kích Thước Túi Cho Trái Cây Đông Lạnh (IQF)</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl">
+            Tối ưu hóa chuyên biệt cho xoài đông lạnh tạo hình 20x20mm, 15x15mm, 10x10mm và các loại trái cây IQF. Vì khối quả đông lạnh có độ cứng cố định và khoảng rỗng giữa các viên, túi cần dung tích và khoảng trống an toàn (headspace) để đường hàn miệng không bị cấn phồng.
+          </p>
+        </div>
+        <button id="btnSuggestBagSize" class="bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-2 whitespace-nowrap">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span>Gợi Ý Size Túi Tự Động</span>
+        </button>
       </div>
 
-      <div class="toolbar-right">
-        <div class="filter-group" role="tablist" aria-label="Lọc theo kết quả thùng">
-          <button class="chip active" data-fit="all" type="button">Tất cả</button>
-          <button class="chip" data-fit="fit" type="button">✓ Vừa</button>
-          <button class="chip" data-fit="not_fit" type="button">✕ Không vừa</button>
-          <button class="chip" data-fit="unknown" type="button">? Chưa chọn</button>
-        </div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Cột Trái: Nhập liệu thông số túi (5 cols) -->
+        <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2 border-b pb-2">
+            <i data-lucide="sliders" class="w-4 h-4 text-blue-600"></i>
+            <span>Thông Số Đầu Vào</span>
+          </h3>
 
-        <div class="col-picker-wrap">
-          <button id="colPickerBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-haspopup="true">
-            ☰ Chọn cột hiển thị ▾
-          </button>
-          <div id="colPickerMenu" class="col-picker-menu hidden" role="menu">
-            <div class="col-picker-head">
-              <strong>Chọn cột muốn xem</strong>
-              <div class="col-picker-presets">
-                <button type="button" id="colSelectAll" class="link-btn">Tất cả</button>
-                <button type="button" id="colSpecsOnly" class="link-btn">Chỉ thông số</button>
+          <!-- 1. Chọn loại túi (3 loại bắt buộc) -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-2">1. Loại Túi Bao Bì:</label>
+            <div class="grid grid-cols-1 gap-2">
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="bagTypeRadio" value="doypack_zipper" class="w-4 h-4 text-blue-600" checked>
+                <div class="ml-3">
+                  <div class="text-xs font-bold text-slate-800">Túi Doypack Zipper (Đáy đứng)</div>
+                  <div class="text-[11px] text-slate-500">Đáy bung mở oval tự đứng vững, khóa zip miệng túi tiện dụng</div>
+                </div>
+              </label>
+
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="bagTypeRadio" value="three_side_seal" class="w-4 h-4 text-blue-600">
+                <div class="ml-3">
+                  <div class="text-xs font-bold text-slate-800">Túi 3 Biên (Flat 3-Side Seal)</div>
+                  <div class="text-[11px] text-slate-500">Hàn 3 cạnh biên phẳng hình chữ U, hàn nhiệt miệng trên</div>
+                </div>
+              </label>
+
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="bagTypeRadio" value="three_side_zipper" class="w-4 h-4 text-blue-600">
+                <div class="ml-3">
+                  <div class="text-xs font-bold text-slate-800">Túi 3 Biên Zipper (Flat Zip Pouch)</div>
+                  <div class="text-[11px] text-slate-500">Túi phẳng 3 cạnh viền kèm khóa zipper miết miệng</div>
+                </div>
+              </label>
+
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="bagTypeRadio" value="pillow" class="w-4 h-4 text-blue-600">
+                <div class="ml-3">
+                  <div class="text-xs font-bold text-slate-800">Túi Gối (Pillow Pouch / Hàn Lưng)</div>
+                  <div class="text-[11px] text-slate-500">Hàn lưng giữa và dập nhiệt 2 đầu, chuẩn đóng gói tự động VFFS</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- 2. Khối lượng đóng gói & Tỉ trọng sản phẩm -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Khối Lượng Tịnh (Net):</label>
+              <div class="relative">
+                <input type="number" id="bagNetWeightInput" value="500" min="10" step="50" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-800 input-focus-ring">
+                <span class="absolute right-3 top-2 text-xs text-slate-400 font-medium">gram</span>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">Phổ biến: 500g, 1000g, 2500g</div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Trọng Lượng Vỏ Bao Bì:</label>
+              <div class="relative">
+                <input type="number" id="bagTareInput" value="14" min="1" step="1" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 input-focus-ring">
+                <span class="absolute right-3 top-2 text-xs text-slate-400 font-medium">gram</span>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">Màng ghép đông lạnh PA/PE</div>
+            </div>
+          </div>
+
+          <!-- 3. Mặt hàng Trái cây đông lạnh & Tỉ trọng -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-semibold text-slate-700">Mặt Hàng Trái Cây Đông Lạnh:</label>
+              <button type="button" id="btnOpenAddFruitModal" class="text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-lg border border-blue-200 flex items-center gap-1 transition shadow-sm">
+                <i data-lucide="plus" class="w-3 h-3 text-blue-600"></i>
+                <span>Thêm Loại Trái Cây Mới</span>
+              </button>
+            </div>
+            <select id="densityPresetSelect" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 input-focus-ring">
+              <!-- Rendered via JS -->
+            </select>
+
+            <!-- Card Thông tin chi tiết loại trái cây đang chọn -->
+            <div class="mt-2.5 p-3 bg-amber-50/70 border border-amber-200/70 rounded-xl space-y-2 text-xs">
+              <div class="flex items-center justify-between">
+                <span id="fruitCutSizeBadge" class="badge badge-info text-[10px]">Kích thước cắt: 20 x 20 mm</span>
+                <button type="button" id="btnDeleteCurrentFruit" class="hidden text-[10px] text-red-600 hover:text-red-800 hover:underline flex items-center gap-0.5 font-medium">
+                  <i data-lucide="trash-2" class="w-3 h-3"></i> Xóa mặt hàng này
+                </button>
+              </div>
+              <p id="fruitNoteText" class="text-[11px] text-amber-900 leading-relaxed font-normal">
+                Đang tải thông tin mặt hàng...
+              </p>
+              <div class="flex items-center justify-between pt-1.5 border-t border-amber-200/50">
+                <span class="text-[11px] text-slate-600 font-medium">Tỉ trọng xốp rời (Bulk Density):</span>
+                <div class="flex items-center gap-1.5">
+                  <input type="number" id="productDensityInput" value="0.52" min="0.1" max="2.0" step="0.01" class="w-20 bg-white border border-slate-300 rounded-md px-2 py-0.5 text-xs font-bold text-blue-700 text-center input-focus-ring">
+                  <span class="text-[11px] text-slate-500 font-mono">g/ml</span>
+                </div>
               </div>
             </div>
-            <div id="colPickerList" class="col-picker-list"></div>
+          </div>
+
+          <!-- 4. Kích thước túi phẳng (Flat Dimensions) -->
+          <div class="border-t pt-4 space-y-3">
+            <span class="text-xs font-bold text-slate-700 block">Kích Thước Túi Phẳng Ban Đầu (mm):</span>
+            
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-slate-500 mb-1">Chiều Rộng Túi (W):</label>
+                <div class="relative">
+                  <input type="number" id="bagWidthInput" value="180" min="1" step="1" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 input-focus-ring">
+                  <span class="absolute right-2.5 top-1.5 text-[11px] text-slate-400">mm</span>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] text-slate-500 mb-1">Chiều Cao Túi (H):</label>
+                <div class="relative">
+                  <input type="number" id="bagHeightInput" value="260" min="1" step="1" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 input-focus-ring">
+                  <span class="absolute right-2.5 top-1.5 text-[11px] text-slate-400">mm</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="gussetInputContainer">
+              <label class="block text-[11px] text-slate-500 mb-1">Đáy Bung Xếp / Gusset (G):</label>
+              <div class="relative">
+                <input type="number" id="bagGussetInput" value="40" min="0" step="1" class="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 input-focus-ring">
+                <span class="absolute right-2.5 top-1.5 text-[11px] text-slate-400">mm (Mở ~80mm)</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <button id="resetFiltersBtn" class="btn btn-secondary btn-reset hidden" type="button">
-          ✕ Xóa lọc (<span id="activeFilterCount">0</span>)
-        </button>
+        <!-- Cột Phải: Kết quả kiểm tra & Kích thước phồng (7 cols) -->
+        <div class="lg:col-span-7 space-y-5">
+          <!-- Card Đánh giá Thể tích Túi -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <i data-lucide="gauge" class="w-4 h-4 text-emerald-600"></i>
+                  <span>Đánh Giá Thể Tích & Độ Đầy Túi</span>
+                </h3>
+                <p class="text-xs text-slate-400">Kiểm tra khả năng chứa khối lượng yêu cầu</p>
+              </div>
+              <span id="bagStatusBadge" class="badge badge-success text-xs px-3 py-1 font-semibold">Đang tính...</span>
+            </div>
+
+            <!-- Thống kê Thể tích & Khối lượng quy đổi -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                <div class="text-[11px] text-slate-500 font-medium">Thể tích Hàng</div>
+                <div id="bagProductVolume" class="text-base font-bold text-blue-600 mt-0.5">-- ml</div>
+                <div class="text-[10px] text-slate-500 mt-1 pt-1 border-t border-slate-200">Quy ra: <strong id="bagProductWeightEq" class="text-blue-700">-- g</strong></div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                <div class="text-[11px] text-slate-500 font-medium">Dung tích Túi tối đa</div>
+                <div id="bagMaxVolume" class="text-base font-bold text-slate-800 mt-0.5">-- ml</div>
+                <div class="text-[10px] text-slate-500 mt-1 pt-1 border-t border-slate-200">Chứa max: <strong id="bagMaxWeightEq" class="text-slate-800">-- g</strong></div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                <div class="text-[11px] text-slate-500 font-medium">Dung tích An toàn</div>
+                <div id="bagSafeVolume" class="text-base font-bold text-emerald-600 mt-0.5">-- ml</div>
+                <div class="text-[10px] text-slate-500 mt-1 pt-1 border-t border-slate-200">Đóng êm: <strong id="bagSafeWeightEq" class="text-emerald-700">-- g</strong></div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+                <div class="text-[11px] text-slate-500 font-medium">Tỷ lệ Lấp đầy</div>
+                <div id="bagFillRatioText" class="text-base font-bold text-slate-800 mt-0.5">--%</div>
+                <div class="text-[10px] text-slate-500 mt-1 pt-1 border-t border-slate-200">Khoảng trống: <strong id="bagHeadspaceText">--%</strong></div>
+              </div>
+            </div>
+
+            <!-- Thanh tiến trình tỷ lệ lấp đầy -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px] text-slate-500">
+                <span>Trống 0%</span>
+                <span>Ngưỡng chuẩn (65% - 85%)</span>
+                <span>Đầy tràn 100%</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div id="bagFillProgressBar" class="h-2.5 bg-emerald-500 rounded-full transition-all duration-300" style="width: 75%"></div>
+              </div>
+            </div>
+
+            <!-- Lời khuyên kỹ thuật -->
+            <div class="bg-blue-50/70 border border-blue-200/60 rounded-xl p-3 flex items-start gap-2.5">
+              <i data-lucide="info" class="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0"></i>
+              <p id="bagRecommendation" class="text-xs text-blue-900 leading-relaxed">
+                Đang phân tích thông số túi...
+              </p>
+            </div>
+          </div>
+
+          <!-- Card Kích thước Phồng Thực tế để đóng thùng -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <i data-lucide="maximize" class="w-4 h-4 text-indigo-600"></i>
+                  <span>Kích Thước Phồng Đóng Gói (Filled Bounding Box)</span>
+                </h3>
+                <p class="text-xs text-slate-400">Kích thước 3 chiều thực tế của gói hàng dùng để thử xếp thùng carton</p>
+              </div>
+              
+              <!-- Checkbox Override nếu có mẫu đo thực tế -->
+              <label class="flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+                <input type="checkbox" id="overrideFilledCheckbox" class="w-3.5 h-3.5 text-blue-600 rounded">
+                <span>Nhập tay từ mẫu đo</span>
+              </label>
+            </div>
+
+            <!-- Bảng kích thước phồng -->
+            <div class="grid grid-cols-3 gap-4">
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <span class="text-xs font-semibold text-slate-600 block mb-1">Chiều Dài (Hộp bao):</span>
+                <input type="number" id="actualLengthInput" class="actual-filled-input w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 text-center input-focus-ring" min="1" step="1">
+                <div class="text-[10px] text-slate-400 mt-1 text-center">Ước tính: <span id="calcFilledLength">--</span></div>
+              </div>
+
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <span class="text-xs font-semibold text-slate-600 block mb-1">Chiều Rộng (Hộp bao):</span>
+                <input type="number" id="actualWidthInput" class="actual-filled-input w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 text-center input-focus-ring" min="1" step="1">
+                <div class="text-[10px] text-slate-400 mt-1 text-center">Ước tính: <span id="calcFilledWidth">--</span></div>
+              </div>
+
+              <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <span class="text-xs font-semibold text-slate-600 block mb-1">Chiều Dày / Phồng:</span>
+                <input type="number" id="actualThicknessInput" class="actual-filled-input w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-slate-800 text-center input-focus-ring" min="1" step="1">
+                <div class="text-[10px] text-slate-400 mt-1 text-center">Ước tính: <span id="calcFilledThickness">--</span></div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs text-slate-500 pt-2 border-t">
+              <span>Khối lượng 1 gói hoàn chỉnh: <strong id="bagGrossWeightText" class="text-slate-800">--</strong></span>
+              <button onclick="document.querySelector('[data-tab-target=\'tabCarton\']').click()" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl font-medium flex items-center gap-1.5 transition">
+                <span>Chuyển Sang Thử Thùng</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Card Tải Ảnh Túi Chụp Đứng Thực Tế Sau Khi Đóng -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between border-b pb-2">
+              <div>
+                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <i data-lucide="camera" class="w-4 h-4 text-blue-600"></i>
+                  <span>Ảnh Chụp Túi Đứng Thực Tế (QC Sample)</span>
+                </h3>
+                <p class="text-xs text-slate-400">Tải ảnh chụp góc đứng của túi sau khi chiết rót xoài đông lạnh để lưu vào Spec</p>
+              </div>
+              <button type="button" id="btnRemoveBagPhoto" class="hidden text-xs text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> <span>Xóa ảnh</span>
+              </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-4">
+              <!-- Khung Preview Ảnh -->
+              <div id="bagPhotoPreviewContainer" class="w-36 h-44 bg-slate-100 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center overflow-hidden relative group cursor-pointer hover:border-blue-500 transition flex-shrink-0">
+                <img id="bagPhotoImg" class="w-full h-full object-contain hidden" alt="Ảnh túi thực tế">
+                <div id="bagPhotoPlaceholder" class="flex flex-col items-center justify-center p-3 text-center text-slate-400">
+                  <i data-lucide="image-plus" class="w-8 h-8 text-slate-300 mb-1"></i>
+                  <span class="text-[11px] font-medium text-slate-600">Tải ảnh túi đứng</span>
+                  <span class="text-[9px] text-slate-400 mt-0.5">JPG, PNG, WebP</span>
+                </div>
+                <input type="file" id="bagPhotoFileInput" accept="image/*" class="absolute inset-0 opacity-0 cursor-pointer">
+              </div>
+
+              <!-- Hướng dẫn chụp -->
+              <div class="flex-1 text-xs text-slate-500 space-y-2">
+                <p class="leading-relaxed">
+                  📸 <strong class="text-slate-700">Khuyến nghị chụp góc đứng:</strong> Đặt túi đứng trên mặt bàn phẳng, chụp chính diện để thấy rõ form dáng đáy bung (Doypack) hoặc độ phồng gối và đường hàn zipper.
+                </p>
+                <div class="flex items-center gap-2 pt-1">
+                  <label for="bagPhotoFileInput" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 transition shadow-sm">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                    <span>Tải Ảnh Lên</span>
+                  </label>
+                  <span id="bagPhotoFileName" class="text-[11px] text-slate-400 truncate max-w-[180px]">Chưa có ảnh</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Main Data Table -->
-    <section class="table-panel" aria-label="Bảng dữ liệu kiểm thử">
-      <div class="table-scroll">
-        <table id="dataTable" class="data-table">
-          <thead>
-            <tr class="header-row">
-              <th data-col="test_date" class="col-date">Ngày thực hiện</th>
-              <th data-col="project_name" class="col-proj">Tên dự án</th>
-              <th data-col="bag_type" class="col-type">Loại túi</th>
-              <th data-col="bag_size" class="col-size">Kích thước túi</th>
-              <th data-col="bag_weight" class="col-weight">Khối lượng / túi</th>
-              <th data-col="bags_per_carton" class="col-qty">SL túi / thùng</th>
-              <th data-col="trial_carton_size" class="col-carton">Size thùng (Vừa / Không vừa)</th>
-              <th data-col="required_carton_size" class="col-new-carton">Loại thùng mới</th>
-              <th data-col="img_weight" class="col-img">Ảnh khối lượng</th>
-              <th data-col="img_bag_size" class="col-img-wide">Ảnh size túi (Rộng &amp; Dài)</th>
-              <th data-col="img_sealed" class="col-img">Ảnh đóng hàng &amp; seal</th>
-              <th data-col="img_carton" class="col-img-wide">Ảnh đóng thùng carton</th>
-              <th data-col="video_clips" class="col-video">Clip đóng thùng</th>
-              <th class="col-actions">Thao tác</th>
-            </tr>
-            <tr class="filter-row">
-              <th data-col="test_date">
-                <select class="col-select" data-col-filter="test_date"><option value="">Tất cả ngày</option></select>
-              </th>
-              <th data-col="project_name">
-                <select class="col-select" data-col-filter="project_name"><option value="">Tất cả dự án</option></select>
-              </th>
-              <th data-col="bag_type">
-                <select class="col-select" data-col-filter="bag_type"><option value="">Tất cả loại túi</option></select>
-              </th>
-              <th data-col="bag_size">
-                <select class="col-select" data-col-filter="bag_size"><option value="">Tất cả size túi</option></select>
-              </th>
-              <th data-col="bag_weight">
-                <select class="col-select" data-col-filter="bag_weight"><option value="">Tất cả KL</option></select>
-              </th>
-              <th data-col="bags_per_carton">
-                <select class="col-select" data-col-filter="bags_per_carton"><option value="">Tất cả SL</option></select>
-              </th>
-              <th data-col="trial_carton_size">
-                <select class="col-select" data-col-filter="trial_carton_size"><option value="">Tất cả size thùng</option></select>
-              </th>
-              <th data-col="required_carton_size">
-                <select class="col-select" data-media-filter="new_carton">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có thùng mới</option>
-                  <option value="missing">Chưa có</option>
+    <!-- TAB 2: THỬ ĐÓNG THÙNG CARTON & SPEC -->
+    <section id="tabCarton" class="tab-content-panel hidden space-y-6">
+      <div class="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold flex items-center gap-2">
+            <span>Bước 2: Thử Đóng Thùng Carton Cho Sẵn & Tạo Quy Cách (Spec)</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl">
+            Nhập số lượng túi yêu cầu đóng trong 1 thùng. Hệ thống sẽ thử nghiệm các hướng xếp (đứng, nằm, cạnh) vào danh sách thùng có sẵn và xuất ngay thông số kỹ thuật (Spec) khi vừa vặn.
+          </p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Cột Trái: Cấu hình thùng & Kết quả đánh giá (5 cols) -->
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2 border-b pb-2">
+              <i data-lucide="box" class="w-4 h-4 text-blue-600"></i>
+              <span>Cấu Hình Đóng Thùng</span>
+            </h3>
+
+            <!-- 1. Số túi cần đóng -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Số Lượng Túi Yêu Cầu / Thùng:</label>
+              <div class="flex items-center gap-2">
+                <input type="number" id="targetBagsInput" value="20" min="1" max="200" step="1" class="w-32 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-base font-bold text-blue-600 text-center input-focus-ring">
+                <span class="text-xs text-slate-500">túi / thùng (vd: 12, 16, 20, 24, 30...)</span>
+              </div>
+            </div>
+
+            <!-- Cách xếp túi: Đứng Trưng Bày vs Xếp Nằm Túi -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Cách Xếp Túi Trong Thùng:</label>
+              <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button type="button" data-pack-pref="all" class="btn-pack-pref py-1.5 px-1.5 rounded-lg font-bold bg-white text-blue-600 shadow-sm transition text-center text-[11px]">
+                  Tự Động (Tối Ưu)
+                </button>
+                <button type="button" data-pack-pref="upright" class="btn-pack-pref py-1.5 px-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition text-center text-[11px] flex flex-col items-center justify-center">
+                  <span class="font-bold">📱 Xếp Đứng</span>
+                  <span class="text-[9px] text-emerald-600 font-semibold">Trưng bày kệ</span>
+                </button>
+                <button type="button" data-pack-pref="flat" class="btn-pack-pref py-1.5 px-1.5 rounded-lg font-medium text-slate-600 hover:text-slate-900 transition text-center text-[11px] flex flex-col items-center justify-center">
+                  <span class="font-bold">📦 Xếp Nằm</span>
+                  <span class="text-[9px] text-blue-600 font-semibold">Chồng lớp phẳng</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. CHẾ ĐỘ CHỌN THÙNG: SẴN CÓ HOẶC TỰ CHỈNH THEO Ý MUỐN -->
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <label class="block text-xs font-semibold text-slate-700">Quy Cách Kích Thước Thùng:</label>
+                <div class="flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-[11px]">
+                  <button type="button" id="btnModePresetCarton" class="py-1 px-2.5 rounded-md font-bold transition bg-white text-blue-600 shadow-sm">
+                    Thùng Sẵn Có
+                  </button>
+                  <button type="button" id="btnModeCustomCarton" class="py-1 px-2.5 rounded-md font-medium transition text-slate-600 hover:text-slate-900">
+                    Tự Chỉnh Size Tùy Ý
+                  </button>
+                </div>
+              </div>
+
+              <!-- KHỐI 1: CHỌN THÙNG CÓ SẴN TRONG KHO -->
+              <div id="presetCartonContainer" class="space-y-3">
+                <select id="cartonSelect" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 input-focus-ring">
+                  <!-- Rendered dynamically -->
                 </select>
-              </th>
-              <th data-col="img_weight">
-                <select class="col-select" data-media-filter="weight">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có ảnh</option>
-                  <option value="missing">Chưa có</option>
-                </select>
-              </th>
-              <th data-col="img_bag_size">
-                <select class="col-select" data-media-filter="bag_size">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có ảnh</option>
-                  <option value="missing">Chưa có</option>
-                </select>
-              </th>
-              <th data-col="img_sealed">
-                <select class="col-select" data-media-filter="sealed_bag">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có ảnh</option>
-                  <option value="missing">Chưa có</option>
-                </select>
-              </th>
-              <th data-col="img_carton">
-                <select class="col-select" data-media-filter="carton_packing">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có ảnh</option>
-                  <option value="missing">Chưa có</option>
-                </select>
-              </th>
-              <th data-col="video_clips">
-                <select class="col-select" data-media-filter="video">
-                  <option value="">Tất cả</option>
-                  <option value="has">Có clip</option>
-                  <option value="missing">Chưa có</option>
-                </select>
-              </th>
-              <th>
-                <span id="visibleCountBadge" class="count-pill">0 phiếu</span>
-              </th>
+
+                <!-- Gợi ý thùng tối ưu nhất -->
+                <div id="optimalCartonSuggestion" class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
+                      <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i>
+                      <span>Gợi Ý Thùng Vừa Nhất Trong Kho:</span>
+                    </span>
+                    <button type="button" id="btnApplyOptimalCarton" class="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-2.5 py-1 rounded-lg transition shadow-sm">
+                      Áp Dụng
+                    </button>
+                  </div>
+                  <div id="optimalCartonName" class="text-xs font-bold text-slate-800">--</div>
+                  <div id="optimalCartonDetails" class="text-[11px] text-slate-600">--</div>
+                </div>
+
+                <!-- Thông số thùng đang chọn -->
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs space-y-1.5">
+                  <div class="flex justify-between"><span class="text-slate-500">Kích thước Lọt lòng:</span> <strong id="cartonInnerDims" class="text-slate-800 font-mono">--</strong></div>
+                  <div class="flex justify-between"><span class="text-slate-500">Kích thước Phủ bì:</span> <strong id="cartonOuterDims" class="text-slate-800 font-mono">--</strong></div>
+                  <div class="flex justify-between"><span class="text-slate-500">Loại sóng giấy:</span> <strong id="cartonBoardType" class="text-slate-700">--</strong></div>
+                  <div class="flex justify-between"><span class="text-slate-500">Tải trọng tối đa:</span> <strong id="cartonMaxWeight" class="text-slate-700">--</strong></div>
+                  <div class="flex justify-between"><span class="text-slate-500">Tự trọng vỏ thùng:</span> <strong id="cartonTareWeight" class="text-slate-700">--</strong></div>
+                </div>
+
+                <button type="button" id="btnEditThisPresetCarton" class="w-full text-xs text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 py-1.5 rounded-lg border border-blue-200 transition font-medium flex items-center justify-center gap-1.5">
+                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  <span>Lấy kích thước thùng này để tùy chỉnh tự do</span>
+                </button>
+              </div>
+
+              <!-- KHỐI 2: TỰ NHẬP VÀ ĐIỀU CHỈNH KÍCH THƯỚC THÙNG TÙY Ý -->
+              <div id="customCartonContainer" class="hidden space-y-3 bg-blue-50/50 p-3.5 rounded-xl border border-blue-200">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-blue-900 flex items-center gap-1.5">
+                    <i data-lucide="sliders" class="w-4 h-4 text-blue-600"></i>
+                    <span>Tự Điều Chỉnh Kích Thước (Lọt Lòng):</span>
+                  </span>
+                  <button type="button" id="btnAutoFitCartonSize" class="text-[11px] bg-blue-600 hover:bg-blue-500 text-white font-bold px-2.5 py-1 rounded-lg transition shadow flex items-center gap-1">
+                    <i data-lucide="sparkles" class="w-3 h-3"></i>
+                    <span>Tự Tính Size Vừa Khít</span>
+                  </button>
+                </div>
+
+                <!-- 3 ô Dài, Rộng, Cao lọt lòng -->
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Dài Lọt Lòng:</label>
+                    <div class="relative">
+                      <input type="number" id="customInnerLengthInput" value="420" min="100" max="2000" step="1" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800 text-center input-focus-ring">
+                      <span class="absolute right-1.5 top-1.5 text-[10px] text-slate-400">mm</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Rộng Lọt Lòng:</label>
+                    <div class="relative">
+                      <input type="number" id="customInnerWidthInput" value="300" min="100" max="2000" step="1" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800 text-center input-focus-ring">
+                      <span class="absolute right-1.5 top-1.5 text-[10px] text-slate-400">mm</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Cao Lọt Lòng:</label>
+                    <div class="relative">
+                      <input type="number" id="customInnerHeightInput" value="260" min="50" max="2000" step="1" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800 text-center input-focus-ring">
+                      <span class="absolute right-1.5 top-1.5 text-[10px] text-slate-400">mm</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Độ dày thành thùng / sóng giấy -->
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Loại Sóng Giấy:</label>
+                    <select id="customBoardTypeSelect" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-800 input-focus-ring">
+                      <option value="15" selected>5 Lớp BC (+15mm phủ bì)</option>
+                      <option value="10">3 Lớp B (+10mm phủ bì)</option>
+                      <option value="20">7 Lớp Heavy (+20mm phủ bì)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Kích Thước Phủ Bì:</label>
+                    <div id="customOuterDimsCalc" class="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-blue-700 font-mono text-center">
+                      435 x 315 x 275 mm
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tải trọng & Tự trọng -->
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Tải trọng tối đa (kg):</label>
+                    <input type="number" id="customMaxWeightInput" value="20" min="1" max="100" step="1" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-800 text-center input-focus-ring">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Trọng lượng vỏ (kg):</label>
+                    <input type="number" id="customTareWeightInput" value="0.58" min="0.1" max="5.0" step="0.05" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-800 text-center input-focus-ring">
+                  </div>
+                </div>
+
+                <button type="button" id="btnSaveCustomCartonToList" class="w-full text-xs bg-emerald-600 hover:bg-emerald-500 text-white py-1.5 rounded-lg font-semibold transition shadow-sm flex items-center justify-center gap-1.5">
+                  <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                  <span>Lưu Kích Thước Này Thành Thùng Trong Kho</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card Trạng thái & Spec Thùng Carton -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b pb-3">
+              <h3 class="text-sm font-bold text-slate-800">Kết Quả Thử Thùng</h3>
+              <span id="cartonFitBadge" class="badge badge-success text-xs px-3 py-1 font-semibold">Đang kiểm tra...</span>
+            </div>
+
+            <p id="cartonAdviceText" class="text-xs text-slate-600 leading-relaxed"></p>
+
+            <!-- Khối Thông Tin Spec Khi Thùng Vừa -->
+            <div id="cartonSpecBox" class="space-y-3 pt-2">
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <div class="bg-blue-50/60 p-2.5 rounded-lg border border-blue-100">
+                  <span class="text-slate-500 text-[11px] block">Ma trận xếp hàng:</span>
+                  <strong id="cartonMatrixText" class="text-blue-700 font-bold text-xs mt-0.5 block">--</strong>
+                </div>
+                <div class="bg-blue-50/60 p-2.5 rounded-lg border border-blue-100">
+                  <span class="text-slate-500 text-[11px] block">Hướng đặt túi:</span>
+                  <strong id="cartonOrientationText" class="text-slate-800 font-semibold text-xs mt-0.5 block">--</strong>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="bg-slate-50 p-2 rounded-lg border">
+                  <span class="text-slate-400 text-[10px] block">Trọng lượng tịnh</span>
+                  <strong id="cartonNetWeight" class="text-slate-800 font-bold">-- kg</strong>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-lg border">
+                  <span class="text-slate-400 text-[10px] block">Khối lượng cả bì</span>
+                  <strong id="cartonGrossWeight" class="text-slate-800 font-bold">-- kg</strong>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-lg border">
+                  <span class="text-slate-400 text-[10px] block">Thể tích (CBM)</span>
+                  <strong id="cartonCbmText" class="text-blue-600 font-bold">-- m³</strong>
+                </div>
+              </div>
+
+              <div class="flex justify-between items-center text-xs text-slate-600 pt-1 border-t">
+                <span>Khoảng hở lọt lòng: <strong id="cartonClearanceText" class="text-slate-800 font-mono text-[11px]">--</strong></span>
+                <span>Tỷ lệ lấp đầy: <strong id="cartonFillRate" class="text-emerald-600 font-bold">--%</strong></span>
+              </div>
+
+              <button id="btnProceedToPallet" class="w-full mt-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white py-2.5 rounded-xl font-bold text-xs shadow-md flex items-center justify-center gap-2 transition">
+                <span>Chốt Thùng Này & Sang Bước Xếp Pallet</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Cảnh báo khi không vừa -->
+            <div id="cartonNoFitAlert" class="hidden bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl text-xs flex items-center gap-2">
+              <i data-lucide="alert-triangle" class="w-4 h-4 text-red-500 flex-shrink-0"></i>
+              <span>Thùng này không đủ sức chứa số túi yêu cầu! Vui lòng chọn thùng khác lớn hơn hoặc giảm số túi.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cột Phải: Khung nhìn 3D Thùng Carton (7 cols) -->
+        <div class="lg:col-span-7 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <i data-lucide="eye" class="w-4 h-4 text-blue-600"></i>
+              <span>Mô Phỏng 3D Thùng Carton (X-Ray View)</span>
+            </h3>
+            <span class="text-xs text-slate-400">Kéo chuột để xoay 360°, cuộn để phóng to</span>
+          </div>
+
+          <!-- 3D Viewport Container -->
+          <div class="canvas-container" style="height: 480px;">
+            <div id="carton3DContainer" class="w-full h-full"></div>
+
+            <!-- Overlays Control buttons -->
+            <div class="viewport-overlay">
+              <div class="viewport-btn-group">
+                <button class="viewport-btn" data-camera-target="carton" data-camera-view="iso">3D Iso</button>
+                <button class="viewport-btn" data-camera-target="carton" data-camera-view="top">Mặt Trên</button>
+                <button class="viewport-btn" data-camera-target="carton" data-camera-view="front">Chính Diện</button>
+                <button class="viewport-btn" data-camera-target="carton" data-camera-view="side">Mặt Hông</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TỐI ƯU ĐÓNG PALLET (1200x1000, 800x1200 & 800x1000) -->
+    <section id="tabPallet" class="tab-content-panel hidden space-y-6">
+      <div class="bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 rounded-2xl p-5 text-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold flex items-center gap-2">
+            <span>Bước 3: Tối Ưu Hóa Số Thùng Đóng Trên 1 Pallet</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-3xl">
+            Lựa chọn 1 trong các loại pallet cố định (1200x1000mm, 800x1200mm hoặc 800x1000mm). Thuật toán tự động tìm phương án xếp so le (interlocking) tối ưu nhất theo diện tích sàn, giới hạn chiều cao và tải trọng cho phép.
+          </p>
+        </div>
+        <button id="btnPalletSnapshot" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs px-3.5 py-2 rounded-xl flex items-center gap-2 transition">
+          <i data-lucide="camera" class="w-4 h-4 text-blue-400"></i>
+          <span>Chụp Ảnh 3D Pallet</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Cột Trái: Cấu hình Pallet & Các phương án xếp (5 cols) -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- 1. Chọn Pallet Cố Định -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2 border-b pb-2">
+              <i data-lucide="pallet" class="w-4 h-4 text-blue-600"></i>
+              <span>Chọn Kích Thước Pallet Cố Định</span>
+            </h3>
+
+            <div class="grid grid-cols-1 gap-2.5">
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="palletTypeRadio" value="pallet_1200_1000" class="w-4 h-4 text-blue-600" checked>
+                <div class="ml-3 flex-1 flex justify-between items-center">
+                  <div>
+                    <div class="text-xs font-bold text-slate-800">Pallet 1200 mm x 1000 mm</div>
+                    <div class="text-[11px] text-slate-500">Tiêu chuẩn công nghiệp ISO phổ biến nhất tại VN & Quốc tế</div>
+                  </div>
+                  <span class="badge badge-info text-[10px]">ISO</span>
+                </div>
+              </label>
+
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="palletTypeRadio" value="pallet_800_1200" class="w-4 h-4 text-blue-600">
+                <div class="ml-3 flex-1 flex justify-between items-center">
+                  <div>
+                    <div class="text-xs font-bold text-slate-800">Pallet 800 mm x 1200 mm (Euro / EPAL)</div>
+                    <div class="text-[11px] text-slate-500">Tiêu chuẩn Châu Âu EUR 1 / EPAL, quy chuẩn vàng xuất khẩu EU</div>
+                  </div>
+                  <span class="badge text-[10px] bg-amber-100 text-amber-800 border border-amber-200">EUR</span>
+                </div>
+              </label>
+
+              <label class="flex items-center p-3 border rounded-xl cursor-pointer hover:bg-blue-50 transition border-slate-200 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50/60">
+                <input type="radio" name="palletTypeRadio" value="pallet_800_1000" class="w-4 h-4 text-blue-600">
+                <div class="ml-3 flex-1 flex justify-between items-center">
+                  <div>
+                    <div class="text-xs font-bold text-slate-800">Pallet 800 mm x 1000 mm</div>
+                    <div class="text-[11px] text-slate-500">Tiêu chuẩn nhỏ gọn, tối ưu container hẹp và xe tải nhỏ</div>
+                  </div>
+                  <span class="badge badge-neutral text-[10px]">Compact</span>
+                </div>
+              </label>
+            </div>
+
+            <!-- Giới hạn chiều cao & tải trọng -->
+            <div class="grid grid-cols-2 gap-3 pt-2 border-t">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Chiều Cao Tối Đa (Max H):</label>
+                <div class="relative">
+                  <input type="number" id="palletMaxHeightInput" value="1650" min="500" max="2600" step="50" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 input-focus-ring">
+                  <span class="absolute right-2 top-1.5 text-[11px] text-slate-400">mm</span>
+                </div>
+                <div class="text-[10px] text-slate-400 mt-1">Đã gồm đế pallet 150mm</div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tải Trọng Tối Đa (Max W):</label>
+                <div class="relative">
+                  <input type="number" id="palletMaxWeightInput" value="1000" min="100" max="2500" step="50" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 input-focus-ring">
+                  <span class="absolute right-2 top-1.5 text-[11px] text-slate-400">kg</span>
+                </div>
+                <div class="text-[10px] text-slate-400 mt-1">Giới hạn xe nâng & giàn kệ</div>
+              </div>
+            </div>
+
+            <input type="hidden" id="palletMaxOverhangInput" value="0">
+          </div>
+
+          <!-- Danh sách các Phương Án Xếp Tối Ưu (Pattern Cards) -->
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between border-b pb-2">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="layout-grid" class="w-4 h-4 text-blue-600"></i>
+                <span>Các Phương Án Bố Trí Mặt Sàn</span>
+              </h3>
+              <span class="text-xs text-slate-400">Bấm để chọn cách xếp</span>
+            </div>
+
+            <div id="palletPatternsList" class="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Cột Phải: Khung nhìn 3D Pallet & Bản vẽ 2D (7 cols) -->
+        <div class="lg:col-span-7 space-y-5">
+          <!-- Card Thống Kê Tổng Quan Pallet (KẾT QUẢ TỐI ƯU CỰC KỲ CHI TIẾT) -->
+          <div id="palletStatsSummary" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-800">Hiệu Suất Đóng Pallet Tối Ưu</h3>
+                <p class="text-xs text-slate-400">Yếu tố giới hạn: <span id="palletLimitReason" class="text-blue-600 font-semibold">--</span></p>
+              </div>
+              <button onclick="document.querySelector('[data-tab-target=\'tabSpecSheet\']').click()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3.5 py-1.5 rounded-xl font-medium shadow transition flex items-center gap-1.5">
+                <i data-lucide="file-check" class="w-3.5 h-3.5"></i>
+                <span>Xem Phiếu Spec Chuẩn</span>
+              </button>
+            </div>
+
+            <!-- Các chỉ số lớn -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div class="bg-blue-50/70 p-3 rounded-xl border border-blue-100">
+                <div class="text-[11px] text-slate-500 font-medium">Tổng Thùng / Pallet</div>
+                <div id="palletTotalCartons" class="text-xl font-extrabold text-blue-700 mt-1">--</div>
+                <div class="text-[10px] text-slate-400 mt-0.5"><span id="palletBoxesPerTier">--</span> x <span id="palletTiersCount">--</span></div>
+              </div>
+
+              <div class="bg-emerald-50/70 p-3 rounded-xl border border-emerald-100">
+                <div class="text-[11px] text-slate-500 font-medium">Tổng Túi Sản Phẩm</div>
+                <div id="palletTotalBags" class="text-xl font-extrabold text-emerald-700 mt-1">--</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">Quy đổi sản lượng</div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div class="text-[11px] text-slate-500 font-medium">Tổng Khối Lượng</div>
+                <div id="palletTotalGrossWeight" class="text-xl font-extrabold text-slate-800 mt-1">-- kg</div>
+                <div id="palletCargoWeight" class="text-[10px] text-slate-400 mt-0.5">--</div>
+              </div>
+
+              <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div class="text-[11px] text-slate-500 font-medium">Chiều Cao Tổng</div>
+                <div id="palletTotalHeight" class="text-xl font-extrabold text-slate-800 mt-1">-- mm</div>
+                <div class="text-[10px] text-slate-400 mt-0.5">Đã gồm đế gỗ 150mm</div>
+              </div>
+            </div>
+
+            <!-- Hiệu suất lấp đầy -->
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                <span class="text-slate-500">Tỷ lệ lấp đầy mặt sàn:</span>
+                <strong id="palletAreaUtilization" class="text-emerald-600 font-bold text-sm">--%</strong>
+              </div>
+              <div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-100">
+                <span class="text-slate-500">Tỷ lệ lấp đầy thể tích:</span>
+                <strong id="palletVolumeUtilization" class="text-blue-600 font-bold text-sm">--%</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Khung 3D Kiện Pallet Three.js -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="box" class="w-4 h-4 text-indigo-600"></i>
+                <span>Mô Phỏng 3D Kiện Pallet Gỗ & Xếp Chồng So Le</span>
+              </h3>
+              <span class="text-xs text-slate-400">Xoay 360° • Xem từng lớp</span>
+            </div>
+
+            <div class="canvas-container" style="height: 480px;">
+              <div id="pallet3DContainer" class="w-full h-full"></div>
+
+              <!-- Top Controls -->
+              <div class="viewport-overlay">
+                <div class="viewport-btn-group">
+                  <button class="viewport-btn" data-camera-target="pallet" data-camera-view="iso">3D Iso</button>
+                  <button class="viewport-btn" data-camera-target="pallet" data-camera-view="top">Mặt Trên</button>
+                  <button class="viewport-btn" data-camera-target="pallet" data-camera-view="front">Chính Diện</button>
+                  <button class="viewport-btn" data-camera-target="pallet" data-camera-view="side">Mặt Hông</button>
+                </div>
+              </div>
+
+              <!-- Bottom Slider xem từng lớp -->
+              <div class="viewport-slider-overlay">
+                <span class="font-semibold whitespace-nowrap">Xem Tầng:</span>
+                <input type="range" id="palletTierSlider" min="1" max="8" value="8" class="w-full">
+                <span id="palletTierSliderVal" class="font-mono font-bold text-blue-400 whitespace-nowrap">Tất cả</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sơ đồ 2D Top-down Canvas của Lớp 1 và Lớp 2 -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between border-b pb-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                <i data-lucide="map" class="w-3.5 h-3.5 text-blue-600"></i>
+                <span>Sơ Đồ Bố Trí Mặt Sàn 2D (Sơ Đồ Xếp Khóa Kiện Cho Xưởng)</span>
+              </h3>
+              <span class="text-[11px] text-slate-400">Tầng chẵn xoay 180° để khóa liên kết</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <canvas id="canvasTier1" width="300" height="240" class="pallet-2d-canvas w-full"></canvas>
+              </div>
+              <div>
+                <canvas id="canvasTier2" width="300" height="240" class="pallet-2d-canvas w-full"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div id="palletNoFitAlert" class="hidden bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-xl text-xs flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-5 h-5 text-amber-600 flex-shrink-0"></i>
+            <span>Chưa thể tính toán Pallet vì thùng carton chưa vừa hoặc chưa chọn thùng hợp lệ ở Bước 2.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: BẢNG QUY CÁCH ĐÓNG GÓI HOÀN CHỈNH (SPEC SHEET) -->
+    <section id="tabSpecSheet" class="tab-content-panel hidden space-y-6">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm no-print">
+        <div>
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="file-text" class="w-5 h-5 text-blue-600"></i>
+            <span>Bảng Quy Cách Đóng Gói Tiêu Chuẩn (Packaging Specification Sheet)</span>
+          </h2>
+          <p class="text-xs text-slate-400">Dùng để in ấn gửi khách hàng, phòng QA/QC kiểm định và xưởng đóng hàng.</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="btnCopySpecText" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl font-medium transition flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>Sao Chép Nội Dung</span>
+          </button>
+          <button onclick="window.print()" class="text-xs bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl font-bold transition flex items-center gap-1.5 shadow">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+            <span>In Bản A4 / Lưu PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Khung Giấy A4 Spec Sheet -->
+      <div class="bg-white p-8 sm:p-12 rounded-2xl border border-slate-300 shadow-md max-w-4xl mx-auto space-y-8 spec-sheet-container text-slate-900">
+        <!-- Header Spec -->
+        <div class="flex justify-between items-start border-b-2 border-slate-900 pb-5">
+          <div>
+            <span class="text-xs uppercase font-extrabold tracking-widest text-blue-700 block mb-1">CÔNG TY SẢN XUẤT & XUẤT NHẬP KHẨU</span>
+            <h1 class="text-xl sm:text-2xl font-black text-slate-900">BẢNG QUY CÁCH ĐÓNG GÓI (PACKAGING SPEC)</h1>
+            <p class="text-xs text-slate-500 mt-1">Tiêu chuẩn kiểm soát kích thước túi, thùng carton và kiện pallet</p>
+          </div>
+          <div class="text-right text-xs space-y-1">
+            <div>Mã Quy Cách: <strong id="specCodeText" class="font-mono text-blue-700 font-bold">SPEC-001</strong></div>
+            <div>Ngày lập: <span id="specDateText" class="text-slate-600">--</span></div>
+            <div>Trạng thái: <span class="badge badge-success text-[10px]">ĐÃ PHÊ DUYỆT</span></div>
+          </div>
+        </div>
+
+        <!-- Thông tin đơn hàng (có thể chỉnh sửa tại chỗ) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+          <div>
+            <label class="text-slate-400 block text-[11px]">Tên Đơn Hàng / Sản Phẩm:</label>
+            <input type="text" id="orderNameInput" value="Đơn hàng Xoài Đông Lạnh Tạo Hình 20x20mm Xuất Khẩu" class="w-full bg-transparent font-bold text-sm text-slate-800 border-b border-transparent hover:border-slate-300 focus:border-blue-500 outline-none pb-0.5">
+          </div>
+          <div>
+            <label class="text-slate-400 block text-[11px]">Mã Đơn Hàng (Order Code):</label>
+            <input type="text" id="orderCodeInput" value="ORD-2026-IQF-MANGO-01" class="w-full bg-transparent font-bold text-sm text-slate-800 border-b border-transparent hover:border-slate-300 focus:border-blue-500 outline-none pb-0.5">
+          </div>
+        </div>
+
+        <!-- Mục 1: Quy cách Túi -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+            <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+            <span>1. QUY CÁCH TÚI SẢN PHẨM (BAG SPECIFICATION)</span>
+          </h3>
+          <div class="flex flex-col sm:flex-row gap-4 items-start">
+            <table class="flex-1 w-full text-xs border border-slate-200">
+              <tbody>
+                <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600 w-1/3">Mặt Hàng Đóng Gói (IQF)</td><td id="specFruitName" class="p-2.5 font-bold text-amber-800">--</td></tr>
+                <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Loại Túi</td><td id="specBagType" class="p-2.5 font-bold">--</td></tr>
+                <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Khối Lượng Tịnh (Net Weight)</td><td id="specBagNetWeight" class="p-2.5">--</td></tr>
+                <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Khối Lượng Cả Bì 1 Gói (Gross)</td><td id="specBagGrossWeight" class="p-2.5">--</td></tr>
+                <tr><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Kích Thước Phồng Đóng Gói (DxRxC)</td><td id="specBagFilledDims" class="p-2.5 font-mono font-bold text-blue-700">--</td></tr>
+              </tbody>
+            </table>
+            <!-- Khung ảnh chụp đứng túi hiển thị trên Spec -->
+            <div id="specBagPhotoWrapper" class="hidden w-28 sm:w-32 border border-slate-200 rounded-lg p-1.5 bg-slate-50 flex flex-col items-center flex-shrink-0">
+              <img id="specBagPhotoImg" class="w-full h-32 object-contain rounded" alt="Ảnh túi chụp đứng thực tế">
+              <span class="text-[9px] text-slate-500 mt-1 text-center font-medium">Ảnh túi đứng thực tế</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mục 2: Quy cách Thùng Carton -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+            <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+            <span>2. QUY CÁCH THÙNG CARTON (CARTON SPECIFICATION)</span>
+          </h3>
+          <table class="w-full text-xs border border-slate-200">
+            <tbody>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600 w-1/3">Quy Cách Thùng</td><td id="specCartonName" class="p-2.5 font-bold">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Kích Thước Lọt Lòng (Inner Dims)</td><td id="specCartonInnerDims" class="p-2.5 font-mono">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Kích Thước Phủ Bì (Outer Dims)</td><td id="specCartonOuterDims" class="p-2.5 font-mono font-bold text-blue-700">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Số Túi Đóng Trong 1 Thùng</td><td id="specCartonBagsPerBox" class="p-2.5 font-bold text-emerald-700">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Quy Cách Xếp & Hướng Đặt</td><td id="specCartonMatrix" class="p-2.5">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Khối Lượng Thùng (Net / Gross)</td><td class="p-2.5"><span id="specCartonNetWeight">--</span> tịnh / <span id="specCartonGrossWeight" class="font-bold">--</span> cả bì</td></tr>
+              <tr><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Thể Tích Khối Thùng (CBM)</td><td id="specCartonCbm" class="p-2.5 font-mono font-semibold">--</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Mục 3: Quy cách Pallet -->
+        <div class="space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1.5">
+            <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+            <span>3. QUY CÁCH KIỆN PALLET (PALLET SPECIFICATION)</span>
+          </h3>
+          <table class="w-full text-xs border border-slate-200">
+            <tbody>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600 w-1/3">Loại Pallet Sử Dụng</td><td id="specPalletType" class="p-2.5 font-bold">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Số Thùng Mỗi Lớp / Số Lớp</td><td class="p-2.5"><span id="specPalletBoxesPerTier" class="font-bold">--</span> / <span id="specPalletTiers" class="font-bold">--</span></td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">TỔNG SỐ THÙNG / 1 PALLET</td><td id="specPalletTotalBoxes" class="p-2.5 font-extrabold text-blue-700 text-sm">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">TỔNG SỐ TÚI SẢN PHẨM / PALLET</td><td id="specPalletTotalBags" class="p-2.5 font-extrabold text-emerald-700 text-sm">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Tổng Khối Lượng Kiện Pallet</td><td id="specPalletTotalWeight" class="p-2.5 font-bold">--</td></tr>
+              <tr class="border-b"><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Chiều Cao Tổng Kiện Hàng</td><td id="specPalletTotalHeight" class="p-2.5 font-bold">--</td></tr>
+              <tr><td class="p-2.5 bg-slate-50 font-medium text-slate-600">Hiệu Suất Phủ Mặt Sàn Pallet</td><td id="specPalletAreaFootprint" class="p-2.5 font-semibold text-emerald-600">--</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Chữ ký xác nhận -->
+        <div class="grid grid-cols-3 gap-6 pt-10 text-center text-xs">
+          <div>
+            <div class="font-bold text-slate-800">Người Lập Quy Cách</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">(Kỹ thuật bao bì / R&D)</div>
+            <div class="h-16"></div>
+            <div class="border-t border-slate-300 pt-1 font-semibold text-slate-700">Ký và ghi rõ họ tên</div>
+          </div>
+
+          <div>
+            <div class="font-bold text-slate-800">Trưởng Bộ Phận QA/QC</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">(Kiểm tra dung sai tiêu chuẩn)</div>
+            <div class="h-16"></div>
+            <div class="border-t border-slate-300 pt-1 font-semibold text-slate-700">Ký và ghi rõ họ tên</div>
+          </div>
+
+          <div>
+            <div class="font-bold text-slate-800">Giám Đốc Nhà Máy / Kho Vận</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">(Phê duyệt đưa vào đóng gói)</div>
+            <div class="h-16"></div>
+            <div class="border-t border-slate-300 pt-1 font-semibold text-slate-700">Ký và đóng dấu</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: QUẢN LÝ DANH MỤC THÙNG CHO SẴN -->
+    <section id="tabCartonManager" class="tab-content-panel hidden space-y-6">
+      <div class="flex items-center justify-between bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <div>
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="layers" class="w-5 h-5 text-blue-600"></i>
+            <span>Quản Lý Thư Viện Thùng Carton Cho Sẵn</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Danh sách các thùng sẵn có trong xưởng/kho để thử nghiệm đóng gói.</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="btnResetCartons" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl transition">
+            Khôi Phục Mặc Định
+          </button>
+          <button id="btnAddNewCarton" class="text-xs bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2 rounded-xl transition shadow flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Thêm Thùng Mới</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+            <tr>
+              <th class="p-3">Tên Thùng</th>
+              <th class="p-3">Mã Thùng</th>
+              <th class="p-3">Kích Thước Lọt Lòng (mm)</th>
+              <th class="p-3">Kích Thước Phủ Bì (mm)</th>
+              <th class="p-3">Loại Sóng Giấy</th>
+              <th class="p-3">Tải Trọng (kg)</th>
+              <th class="p-3 text-right">Thao Tác</th>
             </tr>
           </thead>
-          <tbody id="tableBody">
-            <tr>
-              <td colspan="14" class="empty-cell">Đang tải dữ liệu từ Google Cloud 24/7...</td>
-            </tr>
+          <tbody id="cartonManagerTableBody">
+            <!-- Rendered dynamically -->
           </tbody>
         </table>
       </div>
     </section>
+
+    <!-- TAB 6: THƯ MỤC CÁC DỰ ÁN ĐÃ THỰC HIỆN (TỰ ĐỘNG ĐỒNG BỘ TELEGRAM BOT) -->
+    <section id="tabProjects" class="tab-content-panel hidden space-y-6">
+      <!-- Banner Trạng thái kết nối Bot Telegram -->
+      <div class="bg-gradient-to-r from-sky-950 via-slate-900 to-indigo-950 rounded-2xl p-5 text-white shadow-sm space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h2 class="text-lg font-bold">Thư Mục Các Dự Án Đã Thực Hiện</h2>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800/90 border border-slate-700 text-sky-300">
+                <span id="botStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                <span id="botStatusLabel">Đang kết nối Telegram Bot...</span>
+              </span>
+              <a id="botTelegramDirectLink" href="https://t.me/test_tui_baobi_bot" target="_blank" rel="noopener" class="text-xs font-bold text-sky-300 hover:text-sky-200 underline">
+                Mở @test_tui_baobi_bot ↗
+              </a>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-3xl">
+              Tự động bắt tin nhắn, hình ảnh và video clip thực tế gửi vào Bot Telegram <strong>@test_tui_baobi_bot</strong> để nạp thẳng lên Web theo thời gian thực.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btnToggleBotGuide" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl font-semibold transition">
+              📋 Mẫu Gửi Telegram
+            </button>
+            <button type="button" id="btnSyncTelegramNow" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Đồng Bộ Ngay</span>
+            </button>
+            <button type="button" id="btnSaveSpecToProjects" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span>Chốt Từ Spec Đang Thử</span>
+            </button>
+            <button type="button" id="btnOpenNewProjectModal" class="text-xs bg-white hover:bg-slate-100 text-slate-900 px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Thêm Thủ Công</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Khung hướng dẫn cú pháp gửi Bot Telegram -->
+        <div id="botGuideCollapsePanel" class="hidden bg-slate-900/90 border border-slate-700/80 rounded-xl p-4 text-xs space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-sky-300">Cách gửi dự án + ảnh/clip từ điện thoại qua Telegram (@test_tui_baobi_bot):</span>
+            <button type="button" id="btnCopyTelegramTemplate" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px]">
+              Copy Mẫu Tin Nhắn
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <pre class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto leading-relaxed">Ngày: 08/12/2026
+Tên dự án: Xoài đông lạnh 20x20 xuất EU
+Loại túi: Túi Doypack Zipper
+Size túi: 180 x 260 x 40 mm
+Khối lượng: 500g (20 túi/thùng)
+Size thùng: 435 x 315 x 275 mm
+Đánh giá: Không vừa (cấn chiều cao nắp)
+Size đề xuất: 440 x 320 x 295 mm
+Ghi chú: Đóng đứng hàng đẹp</pre>
+            <div class="text-slate-300 space-y-1.5 leading-relaxed">
+              <p>• <strong>Gửi kèm Ảnh & Video:</strong> Chọn nhiều ảnh + clip trên Telegram rồi dán nội dung vào ô <em>Caption</em> (chú thích), Bot sẽ tự động tải toàn bộ ảnh & clip về máy và ghép vào cùng 1 thẻ dự án.</p>
+              <p>• <strong>Gửi nối tiếp:</strong> Bạn cũng có thể gửi tin nhắn chữ trước, sau đó gửi tiếp ảnh hoặc video trong vòng <strong>3 phút</strong> — hệ thống tự động gộp tất cả vào dự án vừa tạo.</p>
+              <p>• <strong>Lệnh nhanh trên Bot:</strong> Gõ <code>/mau</code> để lấy mẫu ngay trên điện thoại, hoặc <code>/danhsach</code> để xem 5 dự án gần nhất.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Thống kê nhanh -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-400 font-medium">Tổng Dự Án Đã Lưu</div>
+          <div id="statProjectsTotal" class="text-2xl font-black text-slate-900 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm">
+          <div class="text-xs text-emerald-600 font-semibold">Thùng Đạt / Vừa Khít</div>
+          <div id="statProjectsFit" class="text-2xl font-black text-emerald-600 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm">
+          <div class="text-xs text-rose-600 font-semibold">Không Vừa (Cần Đổi Size)</div>
+          <div id="statProjectsNotFit" class="text-2xl font-black text-rose-600 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-sky-200 shadow-sm">
+          <div class="text-xs text-sky-600 font-semibold">Ảnh & Video Thực Tế</div>
+          <div id="statProjectsMedia" class="text-2xl font-black text-sky-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <!-- Thanh Tìm kiếm & Bộ lọc -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div class="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div class="relative flex-1 max-w-md">
+            <input type="text" id="projectsSearchInput" placeholder="Tìm theo tên dự án, loại túi, size túi, size thùng, ngày..." class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-3 py-2 text-xs text-slate-800 input-focus-ring">
+          </div>
+          <select id="projectsFitFilterSelect" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 input-focus-ring">
+            <option value="all">Tất cả kết quả đóng thùng</option>
+            <option value="fit">✔ Chỉ hiện thùng Vừa</option>
+            <option value="not_fit">✘ Chỉ hiện thùng Không Vừa</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer bg-amber-50/70 border border-amber-200 px-3 py-2 rounded-xl whitespace-nowrap">
+            <input type="checkbox" id="chkShowDraftProjects" class="w-3.5 h-3.5 text-amber-600 rounded">
+            <span>Hiện cả Bản Nháp chờ chốt</span>
+            <span id="draftCountBadge" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600">0</span>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl self-end sm:self-auto">
+          <button type="button" id="btnViewProjectsCards" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white">Dạng Thẻ & Ảnh</button>
+          <button type="button" id="btnViewProjectsTable" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">Dạng Bảng Tổng Hợp</button>
+        </div>
+      </div>
+
+      <!-- Trạng thái trống -->
+      <div id="projectsEmptyState" class="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3">
+        <div class="text-base font-bold text-slate-700">Chưa có dự án nào trong thư mục lưu trữ</div>
+        <p class="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
+          Hãy mở Telegram nhắn tin kèm Ảnh / Video vào Bot <strong>@test_tui_baobi_bot</strong>, hoặc bấm nút <strong>"Chốt Từ Spec Đang Thử"</strong> ở góc trên để lưu dự án đầu tiên!
+        </p>
+      </div>
+
+      <!-- Chế độ 1: Lưới Thẻ Dự Án (Cards Grid) -->
+      <div id="projectsCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 hidden"></div>
+
+      <!-- Chế độ 2: Bảng Tổng Hợp (Table View) -->
+      <div id="projectsTableWrapper" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto hidden">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider">
+            <tr>
+              <th class="p-3">Ngày Thực Hiện</th>
+              <th class="p-3">Tên Dự Án</th>
+              <th class="p-3">Loại Túi</th>
+              <th class="p-3">Size Túi</th>
+              <th class="p-3">KL Túi (Túi/Thùng)</th>
+              <th class="p-3">Size Thùng</th>
+              <th class="p-3">Đánh Giá & Size Đề Xuất</th>
+              <th class="p-3">Ảnh / Clip</th>
+              <th class="p-3 text-right">Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody id="projectsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
   </main>
 
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <!-- ======================================================================
+       MODAL THÊM MẶT HÀNG TRÁI CÂY ĐÔNG LẠNH MỚI
+       ====================================================================== -->
+  <div id="modalAddFruit" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="plus-circle" class="w-5 h-5 text-blue-600"></i>
+          <span>Thêm Mặt Hàng Trái Cây Mới</span>
+        </h3>
+        <button id="btnCloseAddFruitModal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
 
-  <!-- Lightbox Modal xem ảnh Full HD & phát Clip Google Drive -->
-  <div id="lightbox" class="modal hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh và clip đóng thùng">
-    <div class="modal-backdrop" data-close="lightbox"></div>
-    <div class="lightbox-card">
-      <div class="lightbox-header">
+      <div class="space-y-3.5 text-xs">
         <div>
-          <span id="lbSlotBadge" class="badge badge-info">Ảnh mẫu</span>
-          <strong id="lbTitle">Dự án</strong>
+          <label class="block font-semibold text-slate-700 mb-1">Tên Mặt Hàng Trái Cây <span class="text-red-500">*</span>:</label>
+          <input type="text" id="newFruitNameInput" placeholder="Ví dụ: Xoài đông lạnh cắt má / Dưa lưới đông lạnh / Mít đông lạnh" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 input-focus-ring">
         </div>
-        <div class="lightbox-controls">
-          <a id="lbDownload" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener">↓ Tải xuống</a>
-          <button class="btn-icon" data-close="lightbox" type="button" aria-label="Đóng">✕</button>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Quy Cách Cắt / Tạo Hình:</label>
+          <input type="text" id="newFruitCutSizeInput" placeholder="Ví dụ: 20 x 20 mm, 15 x 15 mm, Cắt má, Cắt khoanh..." class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 input-focus-ring">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Tỉ Trọng Xốp Rời (Bulk Density - g/ml) <span class="text-red-500">*</span>:</label>
+          <div class="flex items-center gap-2">
+            <input type="number" id="newFruitDensityInput" value="0.55" min="0.1" max="2.0" step="0.01" class="w-28 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-blue-600 text-center input-focus-ring">
+            <span class="text-slate-400 font-mono">g/ml (g/cm³)</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-1">Gợi ý: Trái cây hạt lớn ~0.50-0.54, hạt vừa ~0.56-0.59, hạt nhỏ/đúc khuôn ~0.62-0.68 g/ml</div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Ghi Chú Đóng Gói / Bảo Quản:</label>
+          <textarea id="newFruitNoteInput" rows="2" placeholder="Ví dụ: Cấp đông nhanh IQF, viên cứng không nén xẹp, cần chừa miệng túi hàn kín..." class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-700 input-focus-ring"></textarea>
         </div>
       </div>
-      <div class="lightbox-stage">
-        <button id="lbPrev" class="nav-arrow nav-prev" type="button" aria-label="Mục trước">‹</button>
-        <img id="lbImg" src="" alt="Ảnh mẫu kiểm thử túi bao bì" />
-        <video id="lbVideo" class="hidden" controls playsinline style="max-width:100%;max-height:76vh;border-radius:10px;background:#000;"></video>
-        <iframe id="lbFrame" class="hidden" src="" allow="autoplay; fullscreen" allowfullscreen></iframe>
-        <button id="lbNext" class="nav-arrow nav-next" type="button" aria-label="Mục sau">›</button>
-      </div>
-      <div class="lightbox-footer">
-        <span id="lbMeta" class="mono"></span>
-        <span id="lbCounter" class="mono"></span>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t">
+        <button type="button" onclick="document.getElementById('modalAddFruit').classList.add('hidden')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+          Hủy Bỏ
+        </button>
+        <button type="button" id="btnSaveNewFruit" class="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md transition flex items-center gap-1.5">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span>Lưu & Sử Dụng Ngay</span>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Edit Modal -->
-  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Chỉnh sửa phiếu test">
-    <div class="modal-backdrop" data-close="editModal"></div>
-    <div class="dialog-card">
-      <div class="dialog-header">
-        <h2>Chỉnh sửa phiếu <span id="editIdLabel" class="mono"></span></h2>
-        <button class="btn-icon" data-close="editModal" type="button" aria-label="Đóng">✕</button>
+  <!-- ======================================================================
+       MODAL THÊM / CHỈNH SỬA DỰ ÁN ĐÃ THỰC HIỆN
+       ====================================================================== -->
+  <div id="modalProjectForm" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4 no-print overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="modalProjectTitle" class="text-base font-bold text-slate-900">Lưu Dự Án Đã Thực Hiện</h3>
+        <button type="button" id="btnCloseProjectModal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">✕</button>
       </div>
-      <form id="editForm" class="dialog-body">
-        <input type="hidden" id="editId" />
-        <div class="form-grid">
-          <label>Ngày (YYYYMMDD)<input type="text" id="fTestDate" required /></label>
-          <label>Tên dự án<input type="text" id="fProjectName" required /></label>
-          <label>Loại túi<input type="text" id="fBagType" /></label>
-          <label>Kích thước túi<input type="text" id="fBagSize" /></label>
-          <label>Khối lượng / túi<input type="text" id="fBagWeight" /></label>
-          <label>Số lượng túi / thùng<input type="text" id="fBagsPerCarton" /></label>
-          <label>Kích thước thùng thử<input type="text" id="fTrialCarton" /></label>
-          <label>Đánh giá thùng thử
-            <select id="fCartonFit">
-              <option value="unknown">Chưa chọn</option>
-              <option value="fit">Vừa (Đạt)</option>
-              <option value="not_fit">Không vừa (Cần đổi)</option>
-            </select>
-          </label>
-          <label id="fRequiredCartonWrap" class="span-2">Loại / kích thước thùng mới (khi Không vừa)
-            <input type="text" id="fRequiredCarton" placeholder="Ví dụ: 28.5 x 19.1 x 17.5 cm" />
-          </label>
-          <label class="span-2">Ghi chú<textarea id="fNotes" rows="2"></textarea></label>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Ngày Thực Hiện <span class="text-red-500">*</span>:</label>
+          <input type="date" id="prjDateInput" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 input-focus-ring">
         </div>
-        <div class="dialog-footer">
-          <button class="btn btn-secondary" data-close="editModal" type="button">Hủy</button>
-          <button class="btn btn-primary" type="submit">Lưu thay đổi</button>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Tên Dự Án / Đơn Hàng <span class="text-red-500">*</span>:</label>
+          <input type="text" id="prjNameInput" placeholder="VD: Xoài IQF 20x20 xuất Hàn Quốc" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 input-focus-ring">
         </div>
-      </form>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Loại Túi:</label>
+          <input type="text" id="prjBagTypeInput" list="prjBagTypeSuggestions" placeholder="VD: Túi Doypack Zipper" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 input-focus-ring">
+          <datalist id="prjBagTypeSuggestions">
+            <option value="Túi Doypack Zipper (Đáy đứng)"></option>
+            <option value="Túi 3 Biên (Flat Pouch)"></option>
+            <option value="Túi 3 Biên Zipper"></option>
+            <option value="Túi Gối (Pillow Pouch / Hàn Lưng)"></option>
+          </datalist>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Size Túi (mm):</label>
+          <input type="text" id="prjBagSizeInput" placeholder="VD: 180 x 260 x 40 mm" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-800 input-focus-ring">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Khối Lượng 1 Túi:</label>
+          <input type="text" id="prjBagWeightInput" placeholder="VD: 500 g" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 input-focus-ring">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Quy Cách Đóng (Số Túi / Thùng):</label>
+          <input type="text" id="prjBagsPerCartonInput" placeholder="VD: 20 túi / thùng" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-blue-700 input-focus-ring">
+        </div>
+
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-slate-700 mb-1">Size Thùng Đã Thử (mm):</label>
+          <input type="text" id="prjCartonSizeInput" placeholder="VD: 435 x 315 x 275 mm (Lọt lòng 420x300x260)" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-800 input-focus-ring">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Kết Quả Đánh Giá Thùng:</label>
+          <select id="prjCartonFitSelect" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 input-focus-ring">
+            <option value="fit">✔ Vừa (Đạt quy cách đóng thùng)</option>
+            <option value="not_fit">✘ Không Vừa (Cần đưa kích thước thùng tương ứng)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Chi Tiết Đánh Giá Sau Khi Đóng:</label>
+          <input type="text" id="prjEvaluationInput" placeholder="VD: Xếp đứng 2 lớp vừa khít / Bị cấn nắp 15mm..." class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-800 input-focus-ring">
+        </div>
+
+        <div id="prjSuggestedCartonRow" class="sm:col-span-2 hidden bg-rose-50 p-3 rounded-xl border border-rose-200">
+          <label class="block font-bold text-rose-800 mb-1">👉 Kích Thước Thùng Tương Ứng Đề Xuất (Khi Thùng Không Vừa):</label>
+          <input type="text" id="prjSuggestedCartonInput" placeholder="VD: 440 x 320 x 295 mm (Tăng chiều cao thêm 20mm)" class="w-full bg-white border border-rose-300 rounded-lg px-3 py-2 text-xs font-mono font-bold text-rose-900 input-focus-ring">
+        </div>
+
+        <div class="sm:col-span-2">
+          <label class="block font-semibold text-slate-700 mb-1">Ghi Chú Thêm:</label>
+          <textarea id="prjNotesInput" rows="2" placeholder="Ghi chú về form túi đứng, đường hàn nhiệt, độ phồng thực tế..." class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-700 input-focus-ring"></textarea>
+        </div>
+
+        <div class="sm:col-span-2 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-semibold text-slate-700">Ảnh & Video Clip Ghi Nhận Thực Tế:</label>
+            <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg transition">
+              <span>+ Tải Ảnh / Clip Lên</span>
+              <input type="file" id="prjMediaFileInput" accept="image/*,video/*" multiple class="hidden">
+            </label>
+          </div>
+          <div id="prjMediaPreviewList" class="flex flex-wrap items-center gap-2.5 p-3 bg-slate-50 rounded-xl border border-dashed border-slate-300 min-h-[64px]"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-3 border-t">
+        <button type="button" onclick="document.getElementById('modalProjectForm').classList.add('hidden')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">
+          Hủy
+        </button>
+        <button type="button" id="btnSubmitProjectForm" class="px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md transition">
+          Lưu Vào Thư Mục Dự Án
+        </button>
+      </div>
     </div>
   </div>
 
-  <!-- Setup API URL Modal (chỉ hiện nếu chưa điền config.js) -->
-  <div id="apiModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Kết nối Google Apps Script">
-    <div class="modal-backdrop" data-close="apiModal"></div>
-    <div class="dialog-card dialog-sm">
-      <div class="dialog-header">
-        <h2>Kết nối Google Apps Script</h2>
-        <button class="btn-icon" data-close="apiModal" type="button" aria-label="Đóng">✕</button>
+  <!-- ======================================================================
+       MODAL LIGHTBOX XEM ẢNH & PHÁT VIDEO CLIP
+       ====================================================================== -->
+  <div id="modalMediaLightbox" class="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm hidden flex flex-col justify-between p-4 no-print">
+    <div class="flex items-center justify-between text-white max-w-5xl w-full mx-auto py-2">
+      <div>
+        <h4 id="lightboxProjectTitle" class="text-sm font-bold">--</h4>
+        <span id="lightboxCounter" class="text-xs text-slate-400">1 / 1</span>
       </div>
-      <form id="apiForm" class="dialog-body">
-        <p class="upload-desc">Dán đường link Web App sau khi Deploy từ Google Apps Script (<code>https://script.google.com/macros/s/.../exec</code>):</p>
-        <label>Google Apps Script URL
-          <input type="url" id="apiUrlInput" required placeholder="https://script.google.com/macros/s/.../exec" />
-        </label>
-        <div class="dialog-footer">
-          <button class="btn btn-primary" type="submit">Lưu &amp; Kết nối</button>
-        </div>
-      </form>
+      <button type="button" id="btnCloseLightbox" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold">Đóng ✕</button>
+    </div>
+
+    <div class="flex-1 flex items-center justify-center gap-4 max-w-6xl w-full mx-auto my-2">
+      <button type="button" id="btnLightboxPrev" class="w-10 h-10 rounded-full bg-white/15 hover:bg-white/30 text-white font-bold text-lg flex items-center justify-center">‹</button>
+      <div id="lightboxStage" class="flex-1 flex items-center justify-center"></div>
+      <button type="button" id="btnLightboxNext" class="w-10 h-10 rounded-full bg-white/15 hover:bg-white/30 text-white font-bold text-lg flex items-center justify-center">›</button>
     </div>
   </div>
 
-  <!-- Password Modal -->
-  <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Đăng nhập Dashboard">
-    <div class="modal-backdrop"></div>
-    <div class="dialog-card dialog-sm">
-      <div class="dialog-header">
-        <h2>Nhập mật khẩu truy cập</h2>
-      </div>
-      <form id="authForm" class="dialog-body">
-        <label>Mật khẩu Web Dashboard
-          <input type="password" id="authPasswordInput" required autocomplete="current-password" />
-        </label>
-        <p id="authError" class="error-text hidden">Mật khẩu chưa đúng, vui lòng thử lại.</p>
-        <div class="dialog-footer">
-          <button class="btn btn-primary" type="submit">Truy cập</button>
-        </div>
-      </form>
+  <!-- ======================================================================
+       FOOTER
+       ====================================================================== -->
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400 no-print">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div>Hệ Thống Kiểm Soát Túi, Đóng Thùng & Tối Ưu Hóa Pallet • Tiêu Chuẩn Công Nghiệp</div>
+      <div>Đồng bộ trực tiếp Telegram Bot @test_tui_baobi_bot • Pallet 1200x1000, 800x1200 & 800x1000mm</div>
     </div>
-  </div>
+  </footer>
 
+  <!-- App Core Scripts -->
   <script src="config.js"></script>
+  <script src="bagCalculator.js"></script>
+  <script src="cartonOptimizer.js"></script>
+  <script src="palletOptimizer.js"></script>
+  <script src="visualizer3D.js"></script>
   <script src="app.js"></script>
+  <script src="projectsArchive.js"></script>
 </body>
 </html>
