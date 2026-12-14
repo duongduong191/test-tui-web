@@ -1088,6 +1088,9 @@
                 <span id="botStatusDot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
                 <span id="botStatusLabel">Đang kết nối Telegram Bot...</span>
               </span>
+              <span id="webRoleBadge" class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-slate-800/90 border border-slate-600 text-slate-200">
+                👁️ Chế độ Người xem
+              </span>
               <a id="botTelegramDirectLink" href="https://t.me/test_tui_baobi_bot" target="_blank" rel="noopener" class="text-xs font-bold text-sky-300 hover:text-sky-200 underline">
                 Mở @test_tui_baobi_bot ↗
               </a>
@@ -1098,6 +1101,9 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btnToggleAdminLogin" class="text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-2 rounded-xl font-bold shadow transition">
+              🔑 Đăng nhập Admin
+            </button>
             <button type="button" id="btnToggleBotGuide" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl font-semibold transition">
               📋 Mẫu Gửi Telegram
             </button>
@@ -1105,11 +1111,11 @@
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
               <span>Đồng Bộ Ngay</span>
             </button>
-            <button type="button" id="btnSaveSpecToProjects" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+            <button type="button" id="btnSaveSpecToProjects" class="hidden text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
               <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
               <span>Chốt Từ Spec Đang Thử</span>
             </button>
-            <button type="button" id="btnOpenNewProjectModal" class="text-xs bg-white hover:bg-slate-100 text-slate-900 px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+            <button type="button" id="btnOpenNewProjectModal" class="hidden text-xs bg-white hover:bg-slate-100 text-slate-900 px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
               <span>Thêm Thủ Công</span>
             </button>
@@ -1143,24 +1149,29 @@ Ghi chú: Đóng đứng hàng đẹp</pre>
         </div>
       </div>
 
-      <!-- Thống kê nhanh -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-          <div class="text-xs text-slate-400 font-medium">Tổng Dự Án Đã Lưu</div>
+      <!-- Thống kê nhanh (Bấm vào từng ô để xổ đúng danh sách tương ứng) -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button type="button" data-stat-filter="all" class="stat-filter-card text-left bg-white p-4 rounded-2xl border-2 border-slate-900 ring-2 ring-slate-900/15 shadow-sm hover:shadow-md transition cursor-pointer">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-slate-500 font-semibold">Tổng Dự Án Đã Lưu</span>
+            <span class="text-[11px] font-semibold text-slate-400">Bấm xem tất cả ▾</span>
+          </div>
           <div id="statProjectsTotal" class="text-2xl font-black text-slate-900 mt-1">0</div>
-        </div>
-        <div class="bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm">
-          <div class="text-xs text-emerald-600 font-semibold">Thùng Đạt / Vừa Khít</div>
+        </button>
+        <button type="button" data-stat-filter="fit" class="stat-filter-card text-left bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm hover:border-emerald-400 hover:shadow-md transition cursor-pointer">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-emerald-600 font-semibold">Thùng Đạt / Vừa Khít</span>
+            <span class="text-[11px] font-semibold text-emerald-500">Bấm để lọc ▾</span>
+          </div>
           <div id="statProjectsFit" class="text-2xl font-black text-emerald-600 mt-1">0</div>
-        </div>
-        <div class="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm">
-          <div class="text-xs text-rose-600 font-semibold">Không Vừa (Cần Đổi Size)</div>
+        </button>
+        <button type="button" data-stat-filter="not_fit" class="stat-filter-card text-left bg-white p-4 rounded-2xl border border-rose-200 shadow-sm hover:border-rose-400 hover:shadow-md transition cursor-pointer">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-rose-600 font-semibold">Không Vừa (Cần Đổi Size)</span>
+            <span class="text-[11px] font-semibold text-rose-500">Bấm để lọc ▾</span>
+          </div>
           <div id="statProjectsNotFit" class="text-2xl font-black text-rose-600 mt-1">0</div>
-        </div>
-        <div class="bg-white p-4 rounded-2xl border border-sky-200 shadow-sm">
-          <div class="text-xs text-sky-600 font-semibold">Ảnh & Video Thực Tế</div>
-          <div id="statProjectsMedia" class="text-2xl font-black text-sky-600 mt-1">0</div>
-        </div>
+        </button>
       </div>
 
       <!-- Thanh Tìm kiếm & Bộ lọc -->
@@ -1189,9 +1200,9 @@ Ghi chú: Đóng đứng hàng đẹp</pre>
 
       <!-- Trạng thái trống -->
       <div id="projectsEmptyState" class="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3">
-        <div class="text-base font-bold text-slate-700">Chưa có dự án nào trong thư mục lưu trữ</div>
+        <div class="text-base font-bold text-slate-700">Chưa có dự án nào trong mục này</div>
         <p class="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
-          Hãy mở Telegram nhắn tin kèm Ảnh / Video vào Bot <strong>@test_tui_baobi_bot</strong>, hoặc bấm nút <strong>"Chốt Từ Spec Đang Thử"</strong> ở góc trên để lưu dự án đầu tiên!
+          Hãy mở Telegram nhắn tin kèm Ảnh / Video vào Bot <strong>@test_tui_baobi_bot</strong>, hoặc bấm <strong>"Tổng Dự Án Đã Lưu"</strong> để xem toàn bộ danh sách.
         </p>
       </div>
 
@@ -1209,9 +1220,10 @@ Ghi chú: Đóng đứng hàng đẹp</pre>
               <th class="p-3">Size Túi</th>
               <th class="p-3">KL Túi (Túi/Thùng)</th>
               <th class="p-3">Size Thùng</th>
-              <th class="p-3">Đánh Giá & Size Đề Xuất</th>
+              <th class="p-3">Đánh Giá Thùng</th>
+              <th class="p-3">Thùng Đề Xuất</th>
               <th class="p-3">Ảnh / Clip</th>
-              <th class="p-3 text-right">Thao Tác</th>
+              <th id="thTableActions" class="p-3 text-right hidden">Thao Tác</th>
             </tr>
           </thead>
           <tbody id="projectsTableBody"></tbody>
