@@ -1216,12 +1216,12 @@
 
   function buildFitBadgeHtml(p) {
     if (p.cartonFit === 'fit') {
-      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">✔ Phù Hợp</span>`;
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">✔ Phù Hợp</span>`;
     }
     if (p.cartonFit === 'not_fit') {
-      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">✘ Không Phù Hợp</span>`;
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 whitespace-nowrap">✘ Không Phù Hợp</span>`;
     }
-    return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">⏳ Đang Đánh Giá</span>`;
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">⏳ Đang Đánh Giá</span>`;
   }
 
   function renderImgTag(m, cls, altText, isCover = false) {
@@ -1430,11 +1430,11 @@
           const oldCarton = getOldFieldValue(p, 'trial_carton_size');
           const changedCarton = oldCarton && oldCarton !== p.cartonSize;
           suggestedCellHtml = changedCarton
-            ? `<div class="text-[11px] leading-snug">
-                 <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">✔ Đã đổi thùng đạt</span>
+            ? `<div class="text-[11px] leading-snug whitespace-nowrap">
+                 <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold whitespace-nowrap">✔ Đã đổi thùng đạt</span>
                  <div class="font-mono text-[10px] text-emerald-700 font-bold mt-0.5">${escapeHtml(p.cartonSize)}</div>
                </div>`
-            : `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">✔ Đã cải thiện Đạt</span>`;
+            : `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold whitespace-nowrap">✔ Đã cải thiện Đạt</span>`;
         }
 
         const newMediaCount = media.filter(m => m.phase === 'retest').length;
