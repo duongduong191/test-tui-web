@@ -1798,12 +1798,40 @@
           stage.innerHTML = `<video src="${cfUrl}" controls autoplay playsinline preload="metadata" class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
           const vEl = stage.querySelector('video');
           if (vEl) {
-            vEl.addEventListener('error', () => {
+            vEl.addEventListener('error', async () => {
               if (mySeq !== getCurrentSeq()) return;
+              let titleMsg = 'Không phát được clip này trên trình duyệt.';
+              let subHtml = '';
+              try {
+                const probe = await fetch(cfUrl, { headers: { Range: 'bytes=0-1023' } });
+                if (mySeq !== getCurrentSeq()) return;
+                if (probe.status === 413) {
+                  titleMsg = 'Clip này nặng hơn 20 MB (giới hạn cứng của Telegram Bot API).';
+                  subHtml = `<div class="text-[11px] text-slate-300 leading-relaxed">💡 Clip 720p dài &gt; 40 giây thường vượt 20 MB. Hãy chọn nén <strong>480p</strong> hoặc cắt ngắn hơn (≤ 20 MB) khi gửi trên Telegram nhé!</div>`;
+                } else if (probe.ok || probe.status === 206) {
+                  titleMsg = 'Trình duyệt không hỗ trợ định dạng codec của clip này (VD: quay iPhone HEVC/MOV).';
+                  subHtml = `
+                    <div class="pt-1">
+                      <a href="${cfUrl}&dl=1" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition">
+                        ⬇ Tải clip về máy xem ngay
+                      </a>
+                    </div>`;
+                } else {
+                  let errText = `HTTP ${probe.status}`;
+                  try {
+                    const j = await probe.json();
+                    if (j && j.error) errText = j.error;
+                  } catch (_) {}
+                  titleMsg = `Không tải được clip từ Telegram (${errText}).`;
+                }
+              } catch (_) {
+                titleMsg = 'Không kết nối được tới máy chủ phát clip. Vui lòng thử tải lại trang.';
+              }
               stage.innerHTML = `
-                <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-5 text-center max-w-md space-y-2 shadow-2xl">
+                <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-5 text-center max-w-md space-y-2.5 shadow-2xl">
                   <div class="text-3xl">🎬</div>
-                  <div class="text-amber-300 text-xs sm:text-sm font-bold leading-relaxed">Clip này vượt quá 20 MB (giới hạn tải của Telegram Bot API). Hãy gửi lại clip ngắn hơn hoặc chọn nén 480p/720p ≤ 20 MB trên Telegram.</div>
+                  <div class="text-amber-300 text-xs sm:text-sm font-bold leading-relaxed">${escapeHtml(titleMsg)}</div>
+                  ${subHtml}
                 </div>`;
             }, { once: true });
           }
