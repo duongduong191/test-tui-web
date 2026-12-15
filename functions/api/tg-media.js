@@ -14,8 +14,7 @@ function guessMime(path) {
   if (/\.png$/.test(p)) return "image/png";
   if (/\.webp$/.test(p)) return "image/webp";
   if (/\.gif$/.test(p)) return "image/gif";
-  if (/\.(mp4|m4v)$/.test(p)) return "video/mp4";
-  if (/\.mov$/.test(p)) return "video/quicktime";
+  if (/\.(mp4|m4v|mov)$/.test(p)) return "video/mp4";
   if (/\.webm$/.test(p)) return "video/webm";
   return "image/jpeg";
 }
@@ -46,8 +45,9 @@ export async function onRequestGet(context) {
     const info = await infoResp.json();
     if (!info || !info.ok || !info.result || !info.result.file_path) {
       const desc = (info && info.description) || "Không lấy được file từ Telegram";
-      return new Response(JSON.stringify({ ok: false, error: desc }), {
-        status: 413,
+      const isTooBig = /too big|20\s*mb/i.test(desc);
+      return new Response(JSON.stringify({ ok: false, too_large: isTooBig, error: desc }), {
+        status: isTooBig ? 413 : 404,
         headers: { "Content-Type": "application/json; charset=utf-8" },
       });
     }
@@ -70,6 +70,10 @@ export async function onRequestGet(context) {
     outHeaders.set("Content-Type", guessMime(filePath));
     outHeaders.set("Cache-Control", "public, max-age=86400");
     outHeaders.set("Accept-Ranges", "bytes");
+    if (url.searchParams.get("dl") === "1") {
+      const fname = filePath.split("/").pop() || "clip.mp4";
+      outHeaders.set("Content-Disposition", `attachment; filename="${fname}"`);
+    }
     const cl = mediaResp.headers.get("Content-Length");
     if (cl) outHeaders.set("Content-Length", cl);
     const cr = mediaResp.headers.get("Content-Range");
