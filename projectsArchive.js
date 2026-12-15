@@ -400,6 +400,197 @@
       </div>`;
   }
 
+  function buildSingleSpecBoxHtml({ theme, title, badgeText, bagType, bagSize, bagWeight, bagsPerCarton, cartonSize, changedKeys, footerNote, mode }) {
+    const isModal = mode === 'modal';
+    const styles =
+      theme === 'green'
+        ? {
+            box: 'bg-emerald-50/90 border border-emerald-300',
+            headerBorder: 'border-emerald-200/80',
+            title: 'text-emerald-800',
+            pill: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+            label: 'text-emerald-700/75',
+            val: 'text-slate-900',
+            weightVal: 'text-emerald-800',
+            hl: 'bg-emerald-200/75 text-emerald-950 px-1.5 py-0.5 rounded font-extrabold inline-block',
+            noteBorder: 'border-emerald-200/80 text-emerald-900'
+          }
+        : theme === 'red'
+          ? {
+              box: 'bg-rose-50/90 border border-rose-300',
+              headerBorder: 'border-rose-200/80',
+              title: 'text-rose-800',
+              pill: 'bg-rose-100 text-rose-800 border-rose-300',
+              label: 'text-rose-700/75',
+              val: 'text-rose-950',
+              weightVal: 'text-rose-800',
+              hl: 'text-rose-950 font-bold',
+              noteBorder: 'border-rose-200/80 text-rose-900'
+            }
+          : {
+              box: 'bg-amber-50/80 border border-amber-200',
+              headerBorder: 'border-amber-200/80',
+              title: 'text-amber-800',
+              pill: 'bg-amber-100 text-amber-800 border-amber-300',
+              label: 'text-amber-700/75',
+              val: 'text-slate-900',
+              weightVal: 'text-blue-700',
+              hl: 'text-slate-900 font-bold',
+              noteBorder: 'border-amber-200/80 text-amber-900'
+            };
+
+    const changed = changedKeys || {};
+    const pad = isModal ? 'p-3.5' : 'p-3';
+    const gridGap = isModal ? 'gap-3' : 'gap-2';
+    const valSize = isModal ? 'text-sm mt-0.5' : 'text-xs';
+
+    const weightPackText =
+      bagsPerCarton && bagsPerCarton !== '--'
+        ? `${bagWeight || '--'} (${bagsPerCarton})`
+        : bagWeight || '--';
+
+    const fmtVal = (key, text, isMono, isWeight) => {
+      const safe = escapeHtml(text || '--');
+      const monoCls = isMono ? 'font-mono ' : '';
+      if (changed[key]) {
+        return `<span class="${monoCls}${styles.hl}">${safe}</span>`;
+      }
+      return `<span class="${monoCls}font-bold ${isWeight ? styles.weightVal : styles.val}">${safe}</span>`;
+    };
+
+    const headerHtml = title
+      ? `<div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2.5 border-b ${styles.headerBorder}">
+           <span class="text-[11px] font-extrabold uppercase tracking-wide ${styles.title}">${escapeHtml(title)}</span>
+           ${badgeText ? `<span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${styles.pill}">${escapeHtml(badgeText)}</span>` : ''}
+         </div>`
+      : '';
+
+    const footerHtml = footerNote
+      ? `<div class="mt-2.5 pt-2 border-t ${styles.noteBorder} text-[11px] leading-relaxed">
+           <span class="font-bold">📝 Ghi chú bổ sung:</span> ${escapeHtml(footerNote)}
+         </div>`
+      : '';
+
+    return `
+      <div class="${pad} rounded-xl ${styles.box}">
+        ${headerHtml}
+        <div class="grid grid-cols-2 ${gridGap}">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold block ${styles.label}">Loại Túi</span>
+            <div class="${valSize}">${fmtVal('bag_type', bagType, false, false)}</div>
+          </div>
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold block ${styles.label}">Size Túi</span>
+            <div class="${valSize}">${fmtVal('bag_size', bagSize, true, false)}</div>
+          </div>
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold block ${styles.label}">KL Túi &amp; SL / Thùng</span>
+            <div class="${valSize}">${fmtVal('bag_weight', weightPackText, false, true)}</div>
+          </div>
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold block ${styles.label}">Size Thùng Thử</span>
+            <div class="${valSize}">${fmtVal('trial_carton_size', cartonSize, true, false)}</div>
+          </div>
+        </div>
+        ${footerHtml}
+      </div>`;
+  }
+
+  function buildSpecBoxesHtml(proj, mode = 'card') {
+    const rt = proj && proj.latestRetest;
+
+    // Trường hợp 1: Dự án ĐÃ BỔ SUNG / CẢI THIỆN -> Ô ĐỎ (Quy cách cũ) + Ô XANH LÁ (Quy cách mới y hệt bố cục)
+    if (rt) {
+      const init = proj.initialSpec || {};
+      const oldVals = rt.old_values || {};
+      const pickOld = (k, curFallback) => {
+        if (init && init[k]) return String(init[k]);
+        if (Object.prototype.hasOwnProperty.call(oldVals, k) && oldVals[k]) return String(oldVals[k]);
+        return curFallback || '--';
+      };
+
+      const oldBagType = pickOld('bag_type', proj.bagType);
+      const oldBagSize = pickOld('bag_size', proj.bagSize);
+      const oldBagWeight = pickOld('bag_weight', proj.bagWeight);
+      const oldBagsPerCarton = pickOld('bags_per_carton', proj.bagsPerCarton);
+      const oldCartonSize = pickOld('trial_carton_size', proj.cartonSize);
+      const oldDateRaw = init.test_date || rt.prev_date || '';
+      const oldDateText = oldDateRaw ? `📅 ${formatDisplayDate(oldDateRaw)}` : '';
+
+      const updatedArr = Array.isArray(rt.updated_fields) ? rt.updated_fields : [];
+      const changedKeys = {
+        bag_type: updatedArr.includes('bag_type') || oldBagType !== proj.bagType,
+        bag_size: updatedArr.includes('bag_size') || oldBagSize !== proj.bagSize,
+        bag_weight:
+          updatedArr.includes('bag_weight') ||
+          updatedArr.includes('bags_per_carton') ||
+          oldBagWeight !== proj.bagWeight ||
+          oldBagsPerCarton !== proj.bagsPerCarton,
+        trial_carton_size: updatedArr.includes('trial_carton_size') || oldCartonSize !== proj.cartonSize
+      };
+
+      const newDate = formatDisplayDate(rt.retest_date || proj.date);
+      const tsLabel = rt.added_at ? `🕒 Lúc ${rt.added_at}` : `📅 ${newDate}`;
+      const retestNote = rt.changes && rt.changes.notes ? String(rt.changes.notes) : '';
+
+      const oldBox = buildSingleSpecBoxHtml({
+        theme: 'red',
+        title: '✘ Quy cách cũ (Trước khi thay đổi)',
+        badgeText: oldDateText,
+        bagType: oldBagType,
+        bagSize: oldBagSize,
+        bagWeight: oldBagWeight,
+        bagsPerCarton: oldBagsPerCarton,
+        cartonSize: oldCartonSize,
+        changedKeys: {},
+        footerNote: '',
+        mode
+      });
+
+      const newBox = buildSingleSpecBoxHtml({
+        theme: 'green',
+        title: proj.cartonFit === 'fit' ? '✔ Quy cách mới (Đã cải thiện • Đạt)' : '🔄 Quy cách mới (Đã bổ sung)',
+        badgeText: tsLabel,
+        bagType: proj.bagType,
+        bagSize: proj.bagSize,
+        bagWeight: proj.bagWeight,
+        bagsPerCarton: proj.bagsPerCarton,
+        cartonSize: proj.cartonSize,
+        changedKeys,
+        footerNote: retestNote,
+        mode
+      });
+
+      const spaceCls = mode === 'modal' ? 'space-y-3' : 'mt-3 space-y-2';
+      return `<div class="${spaceCls}">${oldBox}${newBox}</div>`;
+    }
+
+    // Trường hợp 2: Dự án CHƯA BỔ SUNG -> Vừa thùng = Ô XANH LÁ • Không vừa = Ô ĐỎ • Đang đánh giá = Ô VÀNG
+    const theme = proj.cartonFit === 'fit' ? 'green' : proj.cartonFit === 'not_fit' ? 'red' : 'amber';
+    const title =
+      proj.cartonFit === 'fit'
+        ? '✔ Quy cách đạt (Vừa thùng)'
+        : proj.cartonFit === 'not_fit'
+          ? '✘ Quy cách không vừa'
+          : '⏳ Quy cách đang đánh giá';
+
+    const singleBox = buildSingleSpecBoxHtml({
+      theme,
+      title,
+      badgeText: '',
+      bagType: proj.bagType,
+      bagSize: proj.bagSize,
+      bagWeight: proj.bagWeight,
+      bagsPerCarton: proj.bagsPerCarton,
+      cartonSize: proj.cartonSize,
+      changedKeys: {},
+      footerNote: '',
+      mode
+    });
+
+    return mode === 'modal' ? singleBox : `<div class="mt-3">${singleBox}</div>`;
+  }
+
   const MEDIA_BROWSER_CACHE = 'ptb_tg_media_cache_v1';
 
   function dataUrlToBlob(dataUrl, fallbackMime) {
@@ -1145,31 +1336,9 @@
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug">${escapeHtml(p.projectName)}</h3>
 
-                  <div class="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 group-hover:bg-blue-50/40 transition p-3 rounded-xl border border-slate-100">
-                    <div>
-                      <span class="text-[10px] text-slate-400 block">Loại Túi</span>
-                      ${renderOldNewFieldHtml(p, 'bag_type', p.bagType, 'font-bold text-slate-800')}
-                    </div>
-                    <div>
-                      <span class="text-[10px] text-slate-400 block">Size Túi</span>
-                      ${renderOldNewFieldHtml(p, 'bag_size', p.bagSize, 'font-bold text-slate-800 font-mono', true)}
-                    </div>
-                    <div>
-                      <span class="text-[10px] text-slate-400 block">KL Túi (Túi / Thùng)</span>
-                      ${
-                        p.latestRetest && (p.latestRetest.updated_fields || []).includes('bag_weight')
-                          ? renderOldNewFieldHtml(p, 'bag_weight', p.bagWeight, 'text-slate-800 font-semibold')
-                          : `<span class="text-slate-800 font-semibold">${weightAndPack}</span>`
-                      }
-                    </div>
-                    <div>
-                      <span class="text-[10px] text-slate-400 block">Size Thùng Thử</span>
-                      ${renderOldNewFieldHtml(p, 'trial_carton_size', p.cartonSize, 'font-bold text-slate-800 font-mono', true)}
-                    </div>
-                  </div>
+                  ${buildSpecBoxesHtml(p, 'card')}
                 </div>
 
-                ${buildRetestSummaryBoxHtml(p)}
                 ${adminFitToggleHtml}
                 ${notFitSuggestionBox}
 
@@ -1741,36 +1910,9 @@
     }
 
     const infoGrid = document.getElementById('detailInfoGrid');
-    const weightPack =
-      proj.bagsPerCarton && proj.bagsPerCarton !== '--'
-        ? `${escapeHtml(proj.bagWeight)} (${escapeHtml(proj.bagsPerCarton)})`
-        : escapeHtml(proj.bagWeight);
 
     infoGrid.innerHTML = `
-      <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-        <div>
-          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Loại Túi</span>
-          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'bag_type', proj.bagType, 'font-bold text-slate-900')}</div>
-        </div>
-        <div>
-          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Túi</span>
-          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'bag_size', proj.bagSize, 'font-mono font-bold text-slate-900', true)}</div>
-        </div>
-        <div>
-          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">KL Túi &amp; SL / Thùng</span>
-          <div class="text-sm mt-0.5">${
-            proj.latestRetest && (proj.latestRetest.updated_fields || []).includes('bag_weight')
-              ? renderOldNewFieldHtml(proj, 'bag_weight', proj.bagWeight, 'font-bold text-blue-700')
-              : `<span class="font-bold text-blue-700">${weightPack}</span>`
-          }</div>
-        </div>
-        <div>
-          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Thùng Thử</span>
-          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'trial_carton_size', proj.cartonSize, 'font-mono font-bold text-slate-900', true)}</div>
-        </div>
-      </div>
-
-      ${buildRetestSummaryBoxHtml(proj)}
+      ${buildSpecBoxesHtml(proj, 'modal')}
 
       ${
         proj.cartonFit === 'not_fit'
