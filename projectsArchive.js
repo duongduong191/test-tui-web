@@ -234,6 +234,7 @@
           hidden: Boolean(ph.hidden),
           phase: ph.phase === 'retest' ? 'retest' : 'initial',
           phaseDate: String(ph.phase_date || ''),
+          rotation: Number(ph.rotation || 0),
           source: ph.source || (String(ph.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
           tg_file_id: ph.tg_file_id || (String(ph.id || '').startsWith('tg:') ? String(ph.id).slice(3) : ''),
           url: ph.thumb || ph.full || '',
@@ -252,6 +253,7 @@
         hidden: Boolean(v.hidden),
         phase: v.phase === 'retest' ? 'retest' : 'initial',
         phaseDate: String(v.phase_date || ''),
+        rotation: Number(v.rotation || 0),
         source: v.source || (String(v.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
         tg_file_id: v.tg_file_id || (String(v.id || '').startsWith('tg:') ? String(v.id).slice(3) : ''),
         url: v.preview || '',
@@ -1776,6 +1778,26 @@
     }
   }
 
+  function applyMediaRotationStyle(el, deg, isFullscreen) {
+    if (!el) return;
+    const norm = ((Number(deg || 0) % 360) + 360) % 360;
+    el.style.transition = 'transform 0.2s ease';
+    if (norm === 0) {
+      el.style.transform = '';
+      el.style.maxWidth = '';
+      el.style.maxHeight = '';
+    } else if (norm === 90 || norm === 270) {
+      const lim = isFullscreen ? '66vh' : '42vh';
+      el.style.transform = `rotate(${norm}deg)`;
+      el.style.maxWidth = lim;
+      el.style.maxHeight = lim;
+    } else {
+      el.style.transform = `rotate(${norm}deg)`;
+      el.style.maxWidth = '';
+      el.style.maxHeight = '';
+    }
+  }
+
   // --- Trình hiển thị Ảnh / Video dùng chung (cho cả Modal Chi Tiết và Lightbox Phóng To) ---
   async function renderMediaIntoStage(stage, item, projectId, seqRef, getCurrentSeq, isFullscreen) {
     const mySeq = seqRef();
@@ -1789,6 +1811,8 @@
       return;
     }
 
+    const rotDeg = Number(item.rotation || 0);
+
     if (item.source === 'telegram' && item.tg_file_id) {
       // Ưu tiên phát trực tiếp qua Cloudflare Pages Function (/api/tg-media) — mượt 100% cho clip 720p/1080p ≤ 20 MB!
       if (await checkCfMediaProxy()) {
@@ -1797,6 +1821,7 @@
         if (item.type === 'video') {
           stage.innerHTML = `<video src="${cfUrl}" controls autoplay playsinline preload="metadata" class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
           const vEl = stage.querySelector('video');
+          applyMediaRotationStyle(vEl, rotDeg, isFullscreen);
           if (vEl) {
             vEl.addEventListener('error', async () => {
               if (mySeq !== getCurrentSeq()) return;
@@ -1837,6 +1862,7 @@
           }
         } else {
           stage.innerHTML = `<img src="${cfUrl}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+          applyMediaRotationStyle(stage.querySelector('img'), rotDeg, isFullscreen);
         }
         return;
       }
@@ -1902,8 +1928,10 @@
       if (item.type === 'video') {
         const videoSrc = res.blob_url || res.data_url;
         stage.innerHTML = `<video src="${videoSrc}" controls autoplay playsinline class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
+        applyMediaRotationStyle(stage.querySelector('video'), rotDeg, isFullscreen);
       } else {
         stage.innerHTML = `<img src="${res.data_url}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+        applyMediaRotationStyle(stage.querySelector('img'), rotDeg, isFullscreen);
       }
       return;
     }
@@ -1913,6 +1941,7 @@
       stage.innerHTML = `<iframe src="${escapeHtml(item.preview || item.url)}" allow="autoplay; fullscreen" allowfullscreen class="${iframeCls}"></iframe>`;
     } else {
       stage.innerHTML = `<img src="${escapeHtml(item.full || item.url)}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+      applyMediaRotationStyle(stage.querySelector('img'), rotDeg, isFullscreen);
     }
   }
 
@@ -2131,6 +2160,105 @@
     }
   }
 
+  async function rotateCurrentDetailMedia() {
+    const item = detailState.media[detailState.index];
+    if (!item) return;
+    const nextRot = ((Number(item.rotation || 0) + 90) % 360 + 360) % 360;
+    item.rotation = nextRot;
+    const stage = document.getElementById('detailMediaStage');
+    const mediaEl = stage ? stage.querySelector('img, video') : null;
+    applyMediaRotationStyle(mediaEl, nextRot, false);
+
+    // Nếu là Admin, lưu vĩnh viễn góc xoay lên Cloud để mọi khách xem đều thấy đúng chiều!
+    if (isAdmin() && item.mediaId && detailState.projectId) {
+      const btn = document.getElementById('btnDetailRotate');
+      if (btn) btn.textContent = `↻ Xoay (${nextRot}°)`;
+      try {
+        await gasPost({
+          api_action: 'set_media_rotation',
+          id: Number(detailState.projectId),
+          media_id: item.mediaId,
+          rotation: nextRot
+        });
+        // Cập nhật bộ nhớ cục bộ để khỏi cần reload giật video đang phát
+        const proj = ArchiveState.projects.find(p => p.id === String(detailState.projectId));
+        if (proj && Array.isArray(proj.media)) {
+          const found = proj.media.find(m => m.mediaId === item.mediaId);
+          if (found) found.rotation = nextRot;
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast(`↻ Đã xoay ${nextRot}° & lưu cho tất cả người xem!`, 'success');
+        }
+      } catch (err) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Lỗi lưu góc xoay: ' + err.message, 'error');
+        }
+      }
+    }
+  }
+
+  async function toggleCurrentDetailMediaPhase() {
+    if (!isAdmin()) return;
+    const item = detailState.media[detailState.index];
+    if (!item || !item.mediaId || !detailState.projectId) return;
+    const nextPhase = item.phase === 'retest' ? 'initial' : 'retest';
+    const btn = document.getElementById('btnDetailTogglePhase');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang đổi...';
+    }
+    try {
+      await gasPost({
+        api_action: 'set_media_phase',
+        id: Number(detailState.projectId),
+        media_id: item.mediaId,
+        phase: nextPhase
+      });
+      await fetchProjects(false);
+      openProjectDetail(detailState.projectId, detailState.index);
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          nextPhase === 'retest' ? '🆕 Đã chuyển thẻ sang Quy cách MỚI (Bổ sung)!' : '📂 Đã chuyển thẻ sang Quy cách CŨ (Ban đầu)!',
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không đổi được thẻ Cũ/Mới: ' + err.message);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function deleteCurrentDetailMedia() {
+    if (!isAdmin()) return;
+    const item = detailState.media[detailState.index];
+    if (!item || !item.mediaId || !detailState.projectId) return;
+    const label = item.type === 'video' ? 'clip' : 'hình ảnh';
+    if (!confirm(`Bạn có chắc chắn muốn XÓA VĨNH VIỄN ${label} "${item.name || ''}" khỏi dự án này không?`)) {
+      return;
+    }
+    const btn = document.getElementById('btnDetailDeleteMedia');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang xóa...';
+    }
+    try {
+      await gasPost({
+        api_action: 'delete_media',
+        id: Number(detailState.projectId),
+        media_id: item.mediaId
+      });
+      await fetchProjects(false);
+      const nextIdx = Math.max(0, detailState.index - 1);
+      openProjectDetail(detailState.projectId, nextIdx);
+      if (typeof window.showToast === 'function') {
+        window.showToast(`🗑️ Đã xóa ${label} khỏi dự án!`, 'info');
+      }
+    } catch (err) {
+      alert('Không xóa được tệp: ' + err.message);
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function renderDetailSlide() {
     const stage = document.getElementById('detailMediaStage');
     const counter = document.getElementById('detailMediaCounter');
@@ -2140,10 +2268,12 @@
     const fsBtn = document.getElementById('btnDetailFullscreen');
     const total = detailState.media.length;
     const item = detailState.media[detailState.index] || null;
+    const curProj = ArchiveState.projects.find(p => p.id === String(detailState.projectId)) || null;
+    const projHasRetests = Boolean(curProj && curProj.retests && curProj.retests.length > 0);
 
     if (counter) counter.textContent = total ? `${detailState.index + 1} / ${total}` : '0 / 0';
     if (caption) {
-      const hasRetestMedia = (detailState.allMedia || []).some(m => m.phase === 'retest');
+      const hasRetestMedia = projHasRetests || (detailState.allMedia || []).some(m => m.phase === 'retest');
       const phaseBadge =
         item && hasRetestMedia
           ? item.phase === 'retest'
@@ -2157,8 +2287,53 @@
     if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
     if (fsBtn) fsBtn.classList.toggle('hidden', total === 0);
 
-    // Nút Ẩn/Hiện ảnh cho Khách (chỉ hiện với Admin)
+    // Thanh công cụ Media: Xoay 90° (tất cả • Admin tự lưu) + Đổi thẻ Cũ/Mới + Ẩn/Hiện + Xóa tệp (Admin)
     if (fsBtn && fsBtn.parentElement) {
+      fsBtn.parentElement.classList.add('flex-wrap');
+
+      // 1. Nút Xoay 90°
+      let rotBtn = document.getElementById('btnDetailRotate');
+      if (!rotBtn) {
+        rotBtn = document.createElement('button');
+        rotBtn.type = 'button';
+        rotBtn.id = 'btnDetailRotate';
+        rotBtn.addEventListener('click', rotateCurrentDetailMedia);
+        fsBtn.parentElement.insertBefore(rotBtn, fsBtn);
+      }
+      if (item) {
+        const deg = Number(item.rotation || 0);
+        rotBtn.classList.remove('hidden');
+        rotBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-semibold text-[11px] border border-slate-500 transition';
+        rotBtn.textContent = deg ? `↻ Xoay (${deg}°)` : '↻ Xoay';
+        rotBtn.title = isAdmin() ? 'Xoay 90° & tự lưu cho tất cả người xem' : 'Xoay 90° trên màn hình';
+      } else {
+        rotBtn.classList.add('hidden');
+      }
+
+      // 2. Nút Đổi thẻ Quy cách Cũ ↔ Mới (Admin • khi dự án đã có bổ sung)
+      let phaseBtn = document.getElementById('btnDetailTogglePhase');
+      if (!phaseBtn) {
+        phaseBtn = document.createElement('button');
+        phaseBtn.type = 'button';
+        phaseBtn.id = 'btnDetailTogglePhase';
+        phaseBtn.addEventListener('click', toggleCurrentDetailMediaPhase);
+        fsBtn.parentElement.insertBefore(phaseBtn, fsBtn);
+      }
+      if (isAdmin() && item && item.mediaId && projHasRetests) {
+        phaseBtn.disabled = false;
+        phaseBtn.classList.remove('hidden');
+        if (item.phase === 'retest') {
+          phaseBtn.className = 'px-2.5 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-[11px] transition';
+          phaseBtn.textContent = '🏷️ Thẻ: Mới ➔ Cũ';
+        } else {
+          phaseBtn.className = 'px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white font-bold text-[11px] transition';
+          phaseBtn.textContent = '🏷️ Thẻ: Cũ ➔ Mới';
+        }
+      } else {
+        phaseBtn.classList.add('hidden');
+      }
+
+      // 3. Nút Ẩn/Hiện với Khách (Admin)
       let toggleBtn = document.getElementById('btnDetailToggleHide');
       if (!toggleBtn) {
         toggleBtn = document.createElement('button');
@@ -2172,13 +2347,31 @@
         toggleBtn.classList.remove('hidden');
         if (item.hidden) {
           toggleBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition';
-          toggleBtn.textContent = '🙈 Đang ẩn — Bấm để Hiện';
+          toggleBtn.textContent = '🙈 Đang ẩn — Hiện';
         } else {
           toggleBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-semibold text-[11px] border border-slate-500 transition';
-          toggleBtn.textContent = '👁️ Ẩn với khách';
+          toggleBtn.textContent = '👁️ Ẩn';
         }
       } else {
         toggleBtn.classList.add('hidden');
+      }
+
+      // 4. Nút Xóa Ảnh/Clip (Admin)
+      let delBtn = document.getElementById('btnDetailDeleteMedia');
+      if (!delBtn) {
+        delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.id = 'btnDetailDeleteMedia';
+        delBtn.addEventListener('click', deleteCurrentDetailMedia);
+        fsBtn.parentElement.insertBefore(delBtn, fsBtn);
+      }
+      if (isAdmin() && item && item.mediaId) {
+        delBtn.disabled = false;
+        delBtn.classList.remove('hidden');
+        delBtn.className = 'px-2.5 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-[11px] transition';
+        delBtn.textContent = '🗑️ Xóa tệp';
+      } else {
+        delBtn.classList.add('hidden');
       }
     }
 
