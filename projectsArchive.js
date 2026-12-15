@@ -232,6 +232,8 @@
           type: 'image',
           mediaId: String(ph.id || ''),
           hidden: Boolean(ph.hidden),
+          phase: ph.phase === 'retest' ? 'retest' : 'initial',
+          phaseDate: String(ph.phase_date || ''),
           source: ph.source || (String(ph.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
           tg_file_id: ph.tg_file_id || (String(ph.id || '').startsWith('tg:') ? String(ph.id).slice(3) : ''),
           url: ph.thumb || ph.full || '',
@@ -248,6 +250,8 @@
         type: 'video',
         mediaId: String(v.id || ''),
         hidden: Boolean(v.hidden),
+        phase: v.phase === 'retest' ? 'retest' : 'initial',
+        phaseDate: String(v.phase_date || ''),
         source: v.source || (String(v.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
         tg_file_id: v.tg_file_id || (String(v.id || '').startsWith('tg:') ? String(v.id).slice(3) : ''),
         url: v.preview || '',
@@ -286,6 +290,7 @@
       notes: item.notes || '',
       driveFolderUrl: item.drive_folder_url || '',
       media,
+      initialSpec: item.initial_spec || null,
       retests,
       latestRetest,
       hiddenProject: Boolean(item.hidden_project),
@@ -327,29 +332,70 @@
     return normalCls;
   }
 
+  function getOldFieldValue(proj, fieldKey) {
+    if (!proj || !proj.latestRetest) return '';
+    const rt = proj.latestRetest;
+    const oldMap = rt.old_values || {};
+    if (Object.prototype.hasOwnProperty.call(oldMap, fieldKey) && oldMap[fieldKey]) {
+      return String(oldMap[fieldKey]);
+    }
+    if (proj.initialSpec && proj.initialSpec[fieldKey]) {
+      return String(proj.initialSpec[fieldKey]);
+    }
+    return '';
+  }
+
+  function renderOldNewFieldHtml(proj, fieldKey, currentValue, normalCls, mono = false) {
+    const rt = proj && proj.latestRetest;
+    const isUpdated = rt && Array.isArray(rt.updated_fields) && rt.updated_fields.includes(fieldKey);
+    if (!isUpdated) {
+      return `<span class="${normalCls}">${escapeHtml(currentValue)}</span>`;
+    }
+    const oldVal = getOldFieldValue(proj, fieldKey);
+    const monoCls = mono ? 'font-mono ' : '';
+    const oldHtml =
+      oldVal && oldVal !== currentValue
+        ? `<span class="block text-[10px] text-slate-400 line-through font-normal ${monoCls}">Cũ: ${escapeHtml(oldVal)}</span>`
+        : '';
+    return `${oldHtml}<span class="text-emerald-700 font-extrabold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block ${monoCls}">Mới: ${escapeHtml(currentValue)}</span>`;
+  }
+
   function buildRetestSummaryBoxHtml(proj) {
     const rt = proj && proj.latestRetest;
     if (!rt) return '';
     const labels = {
-      bag_type: 'Loại túi mới',
-      bag_size: 'Size túi mới',
-      bag_weight: 'Khối lượng mới',
-      bags_per_carton: 'SL/thùng mới',
-      trial_carton_size: 'Size thùng thử mới',
-      required_carton_size: 'Đề xuất mới',
-      notes: 'Nội dung bổ sung'
+      bag_type: 'Loại túi',
+      bag_size: 'Size túi',
+      bag_weight: 'Khối lượng',
+      bags_per_carton: 'SL/thùng',
+      trial_carton_size: 'Size thùng thử',
+      required_carton_size: 'Thùng đề xuất',
+      notes: 'Ghi chú bổ sung'
     };
     const changes = rt.changes || {};
+    const oldVals = rt.old_values || {};
     const rows = Object.keys(changes)
-      .filter(k => changes[k])
-      .map(k => `<div>• <strong>${escapeHtml(labels[k] || k)}:</strong> <span class="font-mono font-bold">${escapeHtml(changes[k])}</span></div>`)
+      .filter(k => k !== 'test_date' && changes[k])
+      .map(k => {
+        const oldV = oldVals[k] || (proj.initialSpec && proj.initialSpec[k]) || '';
+        if (k === 'notes' || !oldV || oldV === changes[k]) {
+          return `<div>• <strong>${escapeHtml(labels[k] || k)}:</strong> <span class="font-bold text-emerald-800">${escapeHtml(changes[k])}</span></div>`;
+        }
+        return `<div>• <strong>${escapeHtml(labels[k] || k)}:</strong> <span class="text-slate-400 line-through font-mono">${escapeHtml(oldV)}</span> ➔ <span class="font-mono font-extrabold text-emerald-800">${escapeHtml(changes[k])}</span></div>`;
+      })
       .join('');
+
+    const origDate = proj.initialSpec && proj.initialSpec.test_date ? formatDisplayDate(proj.initialSpec.test_date) : '';
+    const newDate = formatDisplayDate(rt.retest_date || proj.date);
+    const tsLabel = rt.added_at ? `Lúc ${rt.added_at}` : `Ngày ${newDate}`;
+
     return `
-      <div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-800 space-y-1">
-        <div class="font-extrabold text-emerald-700 flex items-center justify-between gap-2">
+      <div class="mt-2 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-800 space-y-1.5">
+        <div class="font-extrabold text-emerald-700 flex flex-wrap items-center justify-between gap-1.5">
           <span>🔄 Đã bổ sung thử lại</span>
-          <span class="font-mono text-[11px] bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">📅 ${escapeHtml(formatDisplayDate(rt.retest_date || proj.date))}</span>
+          <span class="font-mono text-[10px] bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">🕒 ${escapeHtml(tsLabel)}</span>
         </div>
+        ${origDate && origDate !== newDate ? `<div class="text-[11px] text-slate-600">📅 Ngày test: <span class="line-through text-slate-400">${escapeHtml(origDate)}</span> ➔ <strong class="text-emerald-700">${escapeHtml(newDate)}</strong></div>` : ''}
         ${rows ? `<div class="text-[11px] text-emerald-700 leading-relaxed space-y-0.5">${rows}</div>` : ''}
       </div>`;
   }
@@ -1089,28 +1135,36 @@
             <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
               <div>
                 <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
-                  <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400 mb-1">
                     <span class="${getRetestFieldClass(p, 'test_date', 'font-semibold text-slate-500')}">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
-                    ${p.latestRetest ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-200">🔄 Đã bổ sung</span>` : sourceBadge}
+                    ${
+                      p.latestRetest
+                        ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-200">🔄 Bổ sung: ${escapeHtml(p.latestRetest.added_at || formatDisplayDate(p.latestRetest.retest_date || p.date))}</span>`
+                        : sourceBadge
+                    }
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug">${escapeHtml(p.projectName)}</h3>
 
                   <div class="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 group-hover:bg-blue-50/40 transition p-3 rounded-xl border border-slate-100">
                     <div>
                       <span class="text-[10px] text-slate-400 block">Loại Túi</span>
-                      <strong class="${getRetestFieldClass(p, 'bag_type', 'text-slate-800')}">${escapeHtml(p.bagType)}</strong>
+                      ${renderOldNewFieldHtml(p, 'bag_type', p.bagType, 'font-bold text-slate-800')}
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">Size Túi</span>
-                      <strong class="${getRetestFieldClass(p, 'bag_size', 'text-slate-800 font-mono')}">${escapeHtml(p.bagSize)}</strong>
+                      ${renderOldNewFieldHtml(p, 'bag_size', p.bagSize, 'font-bold text-slate-800 font-mono', true)}
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">KL Túi (Túi / Thùng)</span>
-                      <span class="${getRetestFieldClass(p, 'bag_weight', 'text-slate-800 font-semibold')}">${weightAndPack}</span>
+                      ${
+                        p.latestRetest && (p.latestRetest.updated_fields || []).includes('bag_weight')
+                          ? renderOldNewFieldHtml(p, 'bag_weight', p.bagWeight, 'text-slate-800 font-semibold')
+                          : `<span class="text-slate-800 font-semibold">${weightAndPack}</span>`
+                      }
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">Size Thùng Thử</span>
-                      <strong class="${getRetestFieldClass(p, 'trial_carton_size', 'text-slate-800 font-mono')}">${escapeHtml(p.cartonSize)}</strong>
+                      ${renderOldNewFieldHtml(p, 'trial_carton_size', p.cartonSize, 'font-bold text-slate-800 font-mono', true)}
                     </div>
                   </div>
                 </div>
@@ -1186,9 +1240,15 @@
             : `<span class="font-mono font-bold text-rose-700">${escapeHtml(p.suggestedCartonSize || 'Chưa đề xuất')}</span>`;
         }
 
+        const newMediaCount = media.filter(m => m.phase === 'retest').length;
+        const oldMediaCount = media.length - newMediaCount;
+        const mediaLabel =
+          newMediaCount > 0
+            ? `Xem ${media.length} tệp (${oldMediaCount} cũ • ${newMediaCount} mới)`
+            : `Xem ${media.length} tệp`;
         const mediaBtn =
           media.length > 0
-            ? `<button type="button" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="0" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[11px]">Xem ${media.length} tệp</button>`
+            ? `<button type="button" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="0" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[11px] whitespace-nowrap">${escapeHtml(mediaLabel)}</button>`
             : `<span class="text-slate-400 text-[11px]">--</span>`;
 
         const actionsTd = admin
@@ -1203,22 +1263,30 @@
           ? 'border-b border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition opacity-80'
           : 'border-b border-slate-100 hover:bg-slate-50/80 transition';
 
+        const origDateStr = p.initialSpec && p.initialSpec.test_date ? formatDisplayDate(p.initialSpec.test_date) : formatDisplayDate(p.date);
+        const dateCellHtml = p.latestRetest
+          ? `<div class="text-[11px] text-slate-400">Ban đầu: ${escapeHtml(origDateStr)}</div>
+             <div class="text-[11px] font-bold text-emerald-700 mt-0.5">🔄 Bổ sung: ${escapeHtml(formatDisplayDate(p.latestRetest.retest_date || p.date))}</div>
+             ${p.latestRetest.added_at ? `<div class="text-[10px] font-mono text-emerald-600">🕒 ${escapeHtml(p.latestRetest.added_at)}</div>` : ''}`
+          : `<span class="font-semibold text-slate-700">${escapeHtml(formatDisplayDate(p.date))}</span>`;
+
         return `
           <tr class="${rowCls}">
-            <td class="p-3 whitespace-nowrap font-semibold text-slate-700">${escapeHtml(formatDisplayDate(p.date))}</td>
+            <td class="p-3 whitespace-nowrap">${dateCellHtml}</td>
             <td class="p-3">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0" class="font-bold text-slate-900 hover:text-blue-600 text-left transition">${escapeHtml(p.projectName)}</button>
+                ${p.latestRetest ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">🔄 Đã bổ sung</span>` : ''}
                 ${p.hiddenProject ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">🙈 Đang ẩn</span>` : ''}
               </div>
             </td>
-            <td class="p-3">${escapeHtml(p.bagType)}</td>
-            <td class="p-3 font-mono font-semibold">${escapeHtml(p.bagSize)}</td>
+            <td class="p-3">${renderOldNewFieldHtml(p, 'bag_type', p.bagType, 'text-slate-700')}</td>
+            <td class="p-3">${renderOldNewFieldHtml(p, 'bag_size', p.bagSize, 'font-mono font-semibold text-slate-800', true)}</td>
             <td class="p-3">
-              <div class="font-semibold">${escapeHtml(p.bagWeight)}</div>
-              <div class="text-[11px] text-blue-600 font-bold">${escapeHtml(p.bagsPerCarton)}</div>
+              <div>${renderOldNewFieldHtml(p, 'bag_weight', p.bagWeight, 'font-semibold text-slate-800')}</div>
+              <div class="text-[11px] text-blue-600 font-bold">${renderOldNewFieldHtml(p, 'bags_per_carton', p.bagsPerCarton, 'text-[11px] text-blue-600 font-bold')}</div>
             </td>
-            <td class="p-3 font-mono font-semibold">${escapeHtml(p.cartonSize)}</td>
+            <td class="p-3">${renderOldNewFieldHtml(p, 'trial_carton_size', p.cartonSize, 'font-mono font-semibold text-slate-800', true)}</td>
             <td class="p-3">${fitCellHtml}</td>
             <td class="p-3">${suggestedCellHtml}</td>
             <td class="p-3">${mediaBtn}</td>
@@ -1565,23 +1633,112 @@
     }
   }
 
-  // --- Modal Chi Tiết Dự Án (Thông tin đầy đủ + Toàn bộ ảnh & clip) ---
+  // --- Modal Chi Tiết Dự Án (Thông tin đầy đủ + So sánh Cũ/Mới + Toàn bộ ảnh & clip) ---
   let detailSeq = 0;
-  const detailState = { projectId: '', media: [], index: 0 };
+  const detailState = { projectId: '', allMedia: [], media: [], index: 0, phaseFilter: 'all' };
+
+  function renderDetailThumbsAndFilter() {
+    const thumbsRow = document.getElementById('detailThumbsRow');
+    if (!thumbsRow) return;
+
+    const allMedia = detailState.allMedia || [];
+    const oldCnt = allMedia.filter(m => m.phase !== 'retest').length;
+    const newCnt = allMedia.filter(m => m.phase === 'retest').length;
+    const hasBoth = oldCnt > 0 && newCnt > 0;
+
+    // Thanh lọc Ảnh Cũ / Ảnh Mới (chỉ hiện khi dự án có ảnh bổ sung mới)
+    let filterBar = document.getElementById('detailPhaseFilterBar');
+    if (!filterBar && thumbsRow.parentElement) {
+      filterBar = document.createElement('div');
+      filterBar.id = 'detailPhaseFilterBar';
+      filterBar.className = 'hidden flex flex-wrap items-center gap-1.5';
+      thumbsRow.parentElement.insertBefore(filterBar, thumbsRow);
+    }
+    if (filterBar) {
+      if (hasBoth) {
+        filterBar.classList.remove('hidden');
+        const btnCls = (active, color) =>
+          active
+            ? `px-2.5 py-1 rounded-lg text-[11px] font-bold ${color} shadow`
+            : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700';
+        filterBar.innerHTML = `
+          <button type="button" data-phase-tab="all" class="${btnCls(detailState.phaseFilter === 'all', 'bg-sky-500 text-slate-950')}">Tất cả (${allMedia.length})</button>
+          <button type="button" data-phase-tab="initial" class="${btnCls(detailState.phaseFilter === 'initial', 'bg-slate-200 text-slate-900')}">📂 Quy cách cũ (${oldCnt})</button>
+          <button type="button" data-phase-tab="retest" class="${btnCls(detailState.phaseFilter === 'retest', 'bg-emerald-500 text-slate-950')}">🆕 Bổ sung mới (${newCnt})</button>
+        `;
+        filterBar.querySelectorAll('[data-phase-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const nextPhase = btn.getAttribute('data-phase-tab') || 'all';
+            detailState.phaseFilter = nextPhase;
+            detailState.media =
+              nextPhase === 'all'
+                ? detailState.allMedia
+                : detailState.allMedia.filter(m => (nextPhase === 'retest' ? m.phase === 'retest' : m.phase !== 'retest'));
+            detailState.index = 0;
+            renderDetailThumbsAndFilter();
+            renderDetailSlide();
+          });
+        });
+      } else {
+        filterBar.classList.add('hidden');
+        filterBar.innerHTML = '';
+      }
+    }
+
+    if (detailState.media.length > 0) {
+      thumbsRow.innerHTML = detailState.media
+        .map((m, idx) => {
+          const isNew = m.phase === 'retest';
+          const activeCls = idx === detailState.index
+            ? 'ring-2 ring-sky-400 border-sky-400'
+            : isNew
+              ? 'border-emerald-500 opacity-90 hover:opacity-100'
+              : 'border-slate-700 opacity-75 hover:opacity-100';
+          const hiddenOverlay = m.hidden
+            ? `<span class="absolute inset-0 bg-black/60 text-white text-[11px] font-bold flex items-center justify-center">🙈</span>`
+            : '';
+          const phaseTag = hasBoth
+            ? isNew
+              ? `<span class="absolute bottom-0 inset-x-0 bg-emerald-600/90 text-white text-[9px] font-extrabold text-center leading-tight py-0.5">Mới</span>`
+              : `<span class="absolute bottom-0 inset-x-0 bg-slate-900/80 text-slate-300 text-[9px] font-semibold text-center leading-tight py-0.5">Cũ</span>`
+            : '';
+          if (m.type === 'video') {
+            return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg bg-slate-800 text-white text-[10px] font-bold flex-shrink-0 flex flex-col items-center justify-center border overflow-hidden ${activeCls}"><span>▶</span><span>Clip</span>${phaseTag}${hiddenOverlay}</button>`;
+          }
+          return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 border ${activeCls}">${renderImgTag(m, 'w-full h-full object-cover', m.name)}${phaseTag}${hiddenOverlay}</button>`;
+        })
+        .join('');
+      hydrateTelegramImages('#modalProjectDetail');
+    } else {
+      thumbsRow.innerHTML = '';
+    }
+  }
 
   function openProjectDetail(projectId, startIndex = 0) {
     const proj = ArchiveState.projects.find(p => p.id === String(projectId));
     if (!proj) return;
 
     detailState.projectId = proj.id;
-    detailState.media = proj.media || [];
+    detailState.allMedia = proj.media || [];
+    detailState.phaseFilter = 'all';
+    detailState.media = detailState.allMedia;
     detailState.index = detailState.media.length
       ? Math.max(0, Math.min(startIndex, detailState.media.length - 1))
       : 0;
 
     document.getElementById('detailProjectTitle').textContent = proj.projectName;
     document.getElementById('detailProjectBadge').innerHTML = buildFitBadgeHtml(proj);
-    document.getElementById('detailProjectMeta').textContent = `Ngày thực hiện: ${formatDisplayDate(proj.date)} • Mã dự án #${proj.id}`;
+
+    const origDate = proj.initialSpec && proj.initialSpec.test_date ? formatDisplayDate(proj.initialSpec.test_date) : formatDisplayDate(proj.date);
+    const metaEl = document.getElementById('detailProjectMeta');
+    if (metaEl) {
+      if (proj.latestRetest) {
+        const ts = proj.latestRetest.added_at || formatDisplayDate(proj.latestRetest.retest_date || proj.date);
+        metaEl.innerHTML = `Ngày ban đầu: <b>${escapeHtml(origDate)}</b> • <span class="text-emerald-300 font-bold">🔄 Bổ sung lúc: ${escapeHtml(ts)}</span>`;
+      } else {
+        metaEl.textContent = `Ngày thực hiện: ${formatDisplayDate(proj.date)}`;
+      }
+    }
 
     const infoGrid = document.getElementById('detailInfoGrid');
     const weightPack =
@@ -1593,19 +1750,23 @@
       <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Loại Túi</span>
-          <span class="text-sm ${getRetestFieldClass(proj, 'bag_type', 'font-bold text-slate-900')}">${escapeHtml(proj.bagType)}</span>
+          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'bag_type', proj.bagType, 'font-bold text-slate-900')}</div>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Túi</span>
-          <span class="text-sm font-mono ${getRetestFieldClass(proj, 'bag_size', 'font-bold text-slate-900')}">${escapeHtml(proj.bagSize)}</span>
+          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'bag_size', proj.bagSize, 'font-mono font-bold text-slate-900', true)}</div>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">KL Túi &amp; SL / Thùng</span>
-          <span class="text-sm ${getRetestFieldClass(proj, 'bag_weight', 'font-bold text-blue-700')}">${weightPack}</span>
+          <div class="text-sm mt-0.5">${
+            proj.latestRetest && (proj.latestRetest.updated_fields || []).includes('bag_weight')
+              ? renderOldNewFieldHtml(proj, 'bag_weight', proj.bagWeight, 'font-bold text-blue-700')
+              : `<span class="font-bold text-blue-700">${weightPack}</span>`
+          }</div>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Thùng Thử</span>
-          <span class="text-sm font-mono ${getRetestFieldClass(proj, 'trial_carton_size', 'font-bold text-slate-900')}">${escapeHtml(proj.cartonSize)}</span>
+          <div class="text-sm mt-0.5">${renderOldNewFieldHtml(proj, 'trial_carton_size', proj.cartonSize, 'font-mono font-bold text-slate-900', true)}</div>
         </div>
       </div>
 
@@ -1639,11 +1800,16 @@
         adminBox.classList.remove('hidden');
         adminBox.innerHTML = `
           <button type="button" id="btnDetailEdit" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">✏️ Chỉnh sửa</button>
+          <button type="button" id="btnDetailToggleProjHide" class="px-3 py-1.5 rounded-lg ${proj.hiddenProject ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} text-xs font-bold transition">${proj.hiddenProject ? '🙈 Hiện dự án' : '👁️ Ẩn dự án'}</button>
           <button type="button" id="btnDetailDelete" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition ml-auto">🗑️ Xóa</button>
         `;
         document.getElementById('btnDetailEdit')?.addEventListener('click', () => {
           closeProjectDetail();
           openProjectModal(proj);
+        });
+        document.getElementById('btnDetailToggleProjHide')?.addEventListener('click', async e => {
+          await toggleProjectVisibility(proj.id, !proj.hiddenProject, e.currentTarget);
+          openProjectDetail(proj.id, detailState.index);
         });
         document.getElementById('btnDetailDelete')?.addEventListener('click', async () => {
           closeProjectDetail();
@@ -1655,29 +1821,8 @@
       }
     }
 
-    // Dải ảnh & clip thu nhỏ (có dấu 🙈 cho ảnh đang ẩn với khách khi Admin xem)
-    const thumbsRow = document.getElementById('detailThumbsRow');
-    if (thumbsRow) {
-      if (detailState.media.length > 0) {
-        thumbsRow.innerHTML = detailState.media
-          .map((m, idx) => {
-            const activeCls = idx === detailState.index ? 'ring-2 ring-sky-400 border-sky-400' : 'border-slate-700 opacity-75 hover:opacity-100';
-            const hiddenOverlay = m.hidden
-              ? `<span class="absolute inset-0 bg-black/60 text-white text-[11px] font-bold flex items-center justify-center">🙈</span>`
-              : '';
-            if (m.type === 'video') {
-              return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg bg-slate-800 text-white text-[10px] font-bold flex-shrink-0 flex flex-col items-center justify-center border overflow-hidden ${activeCls}"><span>▶</span><span>Clip</span>${hiddenOverlay}</button>`;
-            }
-            return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 border ${activeCls}">${renderImgTag(m, 'w-full h-full object-cover', m.name)}${hiddenOverlay}</button>`;
-          })
-          .join('');
-      } else {
-        thumbsRow.innerHTML = '';
-      }
-    }
-
     document.getElementById('modalProjectDetail').classList.remove('hidden');
-    hydrateTelegramImages('#modalProjectDetail');
+    renderDetailThumbsAndFilter();
     renderDetailSlide();
   }
 
@@ -1726,8 +1871,15 @@
 
     if (counter) counter.textContent = total ? `${detailState.index + 1} / ${total}` : '0 / 0';
     if (caption) {
+      const hasRetestMedia = (detailState.allMedia || []).some(m => m.phase === 'retest');
+      const phaseBadge =
+        item && hasRetestMedia
+          ? item.phase === 'retest'
+            ? `[🆕 Bổ sung mới${item.phaseDate ? ' ' + formatDisplayDate(item.phaseDate) : ''}] `
+            : `[📂 Quy cách cũ${item.phaseDate ? ' ' + formatDisplayDate(item.phaseDate) : ''}] `
+          : '';
       const hiddenTag = item && item.hidden ? ' (🙈 Đang ẩn với khách)' : '';
-      caption.textContent = item ? (item.name || item.slotLabel || '') + hiddenTag : 'Chưa có ảnh / clip';
+      caption.textContent = item ? phaseBadge + (item.name || item.slotLabel || '') + hiddenTag : 'Chưa có ảnh / clip';
     }
     if (prevBtn) prevBtn.classList.toggle('hidden', total <= 1);
     if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
