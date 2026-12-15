@@ -286,7 +286,22 @@
     };
   }
 
-  // --- Tải ảnh / clip trực tiếp từ Telegram qua proxy Apps Script (hỗ trợ cả Drive streaming cho clip 5–20MB) ---
+  function dataUrlToBlobUrl(dataUrl, fallbackMime) {
+    try {
+      const parts = String(dataUrl || '').split(',');
+      if (parts.length < 2) return dataUrl;
+      const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+      const mime = (mimeMatch && mimeMatch[1]) || fallbackMime || 'video/mp4';
+      const bin = atob(parts[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (_) {
+      return dataUrl;
+    }
+  }
+
+  // --- Tải ảnh / clip trực tiếp từ Telegram qua proxy Apps Script (0% Google Drive, hỗ trợ tới 20 MB) ---
   async function fetchTelegramMedia(tgFileId) {
     if (!tgFileId) return null;
     if (tgMediaCache.has(tgFileId)) return tgMediaCache.get(tgFileId);
@@ -306,12 +321,14 @@
             error: (data && data.error) || 'Không tải được từ Telegram'
           };
         }
+        const mime = data.mime || 'image/jpeg';
+        const isVid = mime.startsWith('video/');
         const entry = {
           ok: true,
           data_url: data.data_url || '',
+          blob_url: isVid && data.data_url ? dataUrlToBlobUrl(data.data_url, mime) : '',
           drive_preview: data.drive_preview || '',
-          drive_download: data.drive_download || '',
-          mime: data.mime || 'image/jpeg'
+          mime
         };
         tgMediaCache.set(tgFileId, entry);
         return entry;
@@ -1204,12 +1221,11 @@
             ${
               isVideo && admin
                 ? `<div class="space-y-2 pt-1">
-                     <label class="block w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg cursor-pointer transition">
-                       📤 Tải clip từ máy lên Web (Cho khách xem trực tiếp)
-                       <input type="file" data-upload-web-clip="${escapeHtml(projectId)}" accept="video/*" class="hidden">
-                     </label>
+                     <div class="text-[11px] text-slate-300 leading-relaxed">
+                       💡 <strong>Mẹo 0 Drive:</strong> Khi gửi clip trên Telegram, chọn độ phân giải <strong>720p hoặc 480p</strong> (≤ 20 MB) là Web tự phát mượt cho mọi khách!
+                     </div>
                      <button type="button" data-send-clip-tg="${escapeHtml(item.tg_file_id)}" data-send-clip-rec="${escapeHtml(projectId)}" class="w-full py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition">
-                       📲 Hoặc gửi clip gốc về Telegram của Admin
+                       📲 Gửi clip gốc này về Telegram của Admin
                      </button>
                      <div data-clip-action-status class="text-[11px] text-slate-300 min-h-[16px]"></div>
                    </div>`
@@ -1217,14 +1233,7 @@
             }
           </div>`;
 
-        const upInput = stage.querySelector('[data-upload-web-clip]');
         const stEl = stage.querySelector('[data-clip-action-status]');
-        if (upInput) {
-          upInput.addEventListener('change', e => {
-            const f = e.target.files && e.target.files[0];
-            if (f) uploadWebVideoForProject(projectId, f, stEl);
-          });
-        }
         const sendBtn = stage.querySelector('[data-send-clip-tg]');
         if (sendBtn) {
           sendBtn.addEventListener('click', async () => {
@@ -1253,14 +1262,15 @@
         return;
       }
       if (item.type === 'video') {
-        stage.innerHTML = `<video src="${res.data_url}" controls autoplay playsinline class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
+        const videoSrc = res.blob_url || res.data_url;
+        stage.innerHTML = `<video src="${videoSrc}" controls autoplay playsinline class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
       } else {
         stage.innerHTML = `<img src="${res.data_url}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
       }
       return;
     }
 
-    // Google Drive media (clip đã upload lên Web hoặc dự án cũ)
+    // Legacy Google Drive media (nếu có dự án cũ)
     if (item.type === 'video') {
       stage.innerHTML = `<iframe src="${escapeHtml(item.preview || item.url)}" allow="autoplay; fullscreen" allowfullscreen class="${iframeCls}"></iframe>`;
     } else {
@@ -1340,12 +1350,7 @@
         adminBox.classList.remove('hidden');
         adminBox.innerHTML = `
           <button type="button" id="btnDetailEdit" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">✏️ Chỉnh sửa</button>
-          <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition">
-            📤 Tải thêm Clip lên Web
-            <input type="file" id="inpDetailUploadClip" accept="video/*" class="hidden">
-          </label>
           <button type="button" id="btnDetailDelete" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition ml-auto">🗑️ Xóa</button>
-          <div id="detailUploadStatus" class="w-full text-[11px] font-semibold text-emerald-700"></div>
         `;
         document.getElementById('btnDetailEdit')?.addEventListener('click', () => {
           closeProjectDetail();
@@ -1354,10 +1359,6 @@
         document.getElementById('btnDetailDelete')?.addEventListener('click', async () => {
           closeProjectDetail();
           await deleteProjectById(proj.id);
-        });
-        document.getElementById('inpDetailUploadClip')?.addEventListener('change', e => {
-          const f = e.target.files && e.target.files[0];
-          if (f) uploadWebVideoForProject(proj.id, f, document.getElementById('detailUploadStatus'));
         });
       } else {
         adminBox.classList.add('hidden');
