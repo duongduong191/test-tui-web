@@ -757,16 +757,14 @@
     }
   }
 
-  let hydrateRunSeq = 0;
   async function hydrateTelegramImages(rootSelector = '#tabProjects, #modalProjectDetail') {
-    const seq = ++hydrateRunSeq;
     const imgs = Array.from(document.querySelectorAll(`${rootSelector} img[data-tg-id]`));
     if (!imgs.length) return;
 
     // Nếu đã bật Cloudflare Pages Function (/api/tg-media), gắn thẳng URL stream CDN siêu tốc!
     if (await checkCfMediaProxy()) {
-      if (seq !== hydrateRunSeq) return;
       imgs.forEach(img => {
+        if (!img.isConnected) return;
         const fid = img.getAttribute('data-tg-id');
         if (!fid) return;
         img.src = buildCfMediaUrl(fid);
@@ -775,7 +773,7 @@
       return;
     }
 
-    // Nhóm tất cả <img> theo file_id để không bao giờ tải trùng (ảnh bìa + thumbnail #1 dùng chung 1 ID)
+    // Nhóm tất cả <img> theo file_id để không bao giờ tải trùng
     const idToImgs = new Map();
     const coverIds = [];
     const thumbIds = [];
@@ -797,6 +795,7 @@
       const src = entry && (entry.blob_url || entry.data_url);
       if (!src) return;
       (idToImgs.get(fid) || []).forEach(el => {
+        if (!el.isConnected) return;
         el.src = src;
         el.removeAttribute('data-tg-id');
       });
@@ -812,7 +811,6 @@
           return;
         }
         const cached = await readBrowserMediaCache(fid);
-        if (seq !== hydrateRunSeq) return;
         if (cached) {
           applyEntry(fid, cached);
         } else {
@@ -821,36 +819,31 @@
       })
     );
 
-    if (seq !== hydrateRunSeq || !missingIds.length) return;
+    if (!missingIds.length) return;
 
-    // 2. Giữ thứ tự ưu tiên: ảnh bìa tải trước, ảnh nhỏ tải sau — mỗi lô 4 ảnh, chạy TUẦN TỰ (0 nghẽn GAS)
+    // 2. Ưu tiên ảnh bìa trước, mỗi lô 2 ảnh tuần tự để Apps Script không bị nghẽn bộ nhớ
     const sortedMissing = [
       ...coverIds.filter(id => missingIds.includes(id)),
       ...thumbIds.filter(id => missingIds.includes(id) && !coverIds.includes(id))
     ];
     const failedIds = [];
 
-    for (let i = 0; i < sortedMissing.length; i += 4) {
-      if (seq !== hydrateRunSeq) return;
-      const batch = sortedMissing.slice(i, i + 4);
+    for (let i = 0; i < sortedMissing.length; i += 2) {
+      const batch = sortedMissing.slice(i, i + 2);
       const map = await fetchTelegramMediaBatch(batch);
-      if (seq !== hydrateRunSeq) return;
       batch.forEach(fid => {
         if (map[fid]) applyEntry(fid, map[fid]);
         else failedIds.push(fid);
       });
     }
 
-    // 3. Tự động thử lại những ảnh bị hụt (tối đa 2 lượt, nghỉ 600ms) để đảm bảo 100% ảnh đều hiện
+    // 3. Tự động thử lại những ảnh bị hụt (tối đa 2 lượt, nghỉ 500ms)
     let retryQueue = failedIds;
     for (let attempt = 0; attempt < 2 && retryQueue.length > 0; attempt++) {
-      await sleepMs(600);
-      if (seq !== hydrateRunSeq) return;
+      await sleepMs(500);
       const stillFailed = [];
       for (const fid of retryQueue) {
-        if (seq !== hydrateRunSeq) return;
         const res = await fetchTelegramMedia(fid);
-        if (seq !== hydrateRunSeq) return;
         if (res && res.ok && (res.blob_url || res.data_url)) {
           applyEntry(fid, res);
         } else {
@@ -1085,9 +1078,13 @@
   // --- Gọi Cloud API lấy danh sách dự án ---
   async function fetchProjects(silent = false) {
     try {
+      const cfCheckPromise = checkCfMediaProxy();
       const params = new URLSearchParams({ action: 'list' });
       if (ArchiveState.password) params.set('key', ArchiveState.password);
-      const resp = await fetch(`${ArchiveState.apiUrl}?${params.toString()}`, { cache: 'no-store' });
+      const [resp] = await Promise.all([
+        fetch(`${ArchiveState.apiUrl}?${params.toString()}`, { cache: 'no-store' }),
+        cfCheckPromise
+      ]);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
 
@@ -1229,12 +1226,15 @@
 
   function renderImgTag(m, cls, altText, isCover = false) {
     if (m.source === 'telegram' && m.tg_file_id) {
+      if (cfMediaAvailable === true) {
+        return `<img src="${buildCfMediaUrl(m.tg_file_id)}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="${isCover ? 'eager' : 'lazy'}">`;
+      }
       const cached = tgMediaCache.get(m.tg_file_id);
       const cachedSrc = cached && cached.ok && (cached.blob_url || cached.data_url);
       if (cachedSrc) {
-        return `<img src="${cachedSrc}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
+        return `<img src="${cachedSrc}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="${isCover ? 'eager' : 'lazy'}">`;
       }
-      return `<img data-tg-id="${escapeHtml(m.tg_file_id)}"${isCover ? ' data-tg-cover="1"' : ''} src="${TG_PLACEHOLDER_SVG}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
+      return `<img data-tg-id="${escapeHtml(m.tg_file_id)}"${isCover ? ' data-tg-cover="1"' : ''} src="${TG_PLACEHOLDER_SVG}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="${isCover ? 'eager' : 'lazy'}">`;
     }
     return `<img src="${escapeHtml(m.url)}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
   }
