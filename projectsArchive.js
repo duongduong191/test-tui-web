@@ -288,11 +288,35 @@
       media,
       retests,
       latestRetest,
+      hiddenProject: Boolean(item.hidden_project),
       status: 'published',
       source: 'telegram',
       sender: '',
       updatedAt: item.created_at || ''
     };
+  }
+
+  // Tự động phát hiện Cloudflare Pages Function (/api/tg-media) để stream clip 720p/1080p & ảnh siêu mượt
+  let cfMediaAvailable = null;
+  let cfMediaCheckPromise = null;
+  async function checkCfMediaProxy() {
+    if (cfMediaAvailable !== null) return cfMediaAvailable;
+    if (cfMediaCheckPromise) return cfMediaCheckPromise;
+    cfMediaCheckPromise = (async () => {
+      try {
+        const resp = await fetch('/api/tg-media', { cache: 'no-store' });
+        // HTTP 400 ("Thiếu file_id") nghĩa là Function đã bật và đã cài TELEGRAM_BOT_TOKEN!
+        cfMediaAvailable = resp.status === 400;
+      } catch (_) {
+        cfMediaAvailable = false;
+      }
+      return cfMediaAvailable;
+    })();
+    return cfMediaCheckPromise;
+  }
+
+  function buildCfMediaUrl(tgFileId) {
+    return `/api/tg-media?file_id=${encodeURIComponent(String(tgFileId || '').replace(/^tg:/, ''))}`;
   }
 
   function getRetestFieldClass(proj, fieldKey, normalCls) {
@@ -473,6 +497,18 @@
     const seq = ++hydrateRunSeq;
     const imgs = Array.from(document.querySelectorAll(`${rootSelector} img[data-tg-id]`));
     if (!imgs.length) return;
+
+    // Nếu đã bật Cloudflare Pages Function (/api/tg-media), gắn thẳng URL stream CDN siêu tốc!
+    if (await checkCfMediaProxy()) {
+      if (seq !== hydrateRunSeq) return;
+      imgs.forEach(img => {
+        const fid = img.getAttribute('data-tg-id');
+        if (!fid) return;
+        img.src = buildCfMediaUrl(fid);
+        img.removeAttribute('data-tg-id');
+      });
+      return;
+    }
 
     // Nhóm tất cả <img> theo file_id để không bao giờ tải trùng (ảnh bìa + thumbnail #1 dùng chung 1 ID)
     const idToImgs = new Map();
@@ -710,6 +746,34 @@
     }
   }
 
+  async function toggleProjectVisibility(projectId, nextHidden, btnEl) {
+    if (!isAdmin()) {
+      showAuthOverlay('admin');
+      return;
+    }
+    if (btnEl) btnEl.disabled = true;
+    try {
+      await gasPost({
+        api_action: 'toggle_project_visibility',
+        id: Number(projectId),
+        hidden: Boolean(nextHidden)
+      });
+      await fetchProjects(false);
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          nextHidden
+            ? `🙈 Đã ẩn dự án #${projectId} khỏi chế độ Khách xem!`
+            : `👁️ Đã hiện lại dự án #${projectId} cho Khách xem!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không đổi được trạng thái ẩn/hiện dự án: ' + err.message);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
   // --- Gọi Cloud API lấy danh sách dự án ---
   async function fetchProjects(silent = false) {
     try {
@@ -738,7 +802,7 @@
 
       const mapped = (data.items || []).map(mapGasItemToProject);
       const sig = JSON.stringify(
-        mapped.map(p => `${p.id}_${p.projectName}_${p.cartonFit}_${p.suggestedCartonSize}_${p.updatedAt}_${p.media.length}`)
+        mapped.map(p => `${p.id}_${p.projectName}_${p.cartonFit}_${p.suggestedCartonSize}_${p.updatedAt}_${p.media.length}_${p.hiddenProject ? 1 : 0}_${p.retests.length}`)
       );
       const isChanged = sig !== ArchiveState.lastKnownSignature || prevRole !== ArchiveState.role;
       const hadPrevious = ArchiveState.lastKnownSignature !== '';
@@ -999,12 +1063,17 @@
                  <strong>Đánh giá thùng:</strong> ${escapeHtml(p.cartonEvaluation)}
                </div>`;
 
+        const cardCls = p.hiddenProject
+          ? 'bg-amber-50/40 rounded-2xl border-2 border-dashed border-amber-400 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col opacity-80'
+          : 'bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col';
+
         return `
-          <article class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col">
+          <article class="${cardCls}">
             <div class="relative">
               ${coverHtml}
-              <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 pointer-events-none">
+              <div class="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
                 ${buildFitBadgeHtml(p)}
+                ${p.hiddenProject ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950 shadow">🙈 Đang ẩn với khách</span>` : ''}
               </div>
               ${
                 media.length > 0
@@ -1057,16 +1126,17 @@
                 }
               </div>
 
-              <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+              <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
                 <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}" class="text-blue-600 hover:text-blue-800 font-bold text-[11px] flex items-center gap-1 transition">
                   <span>Xem chi tiết &amp; ảnh</span>
                   <span>→</span>
                 </button>
                 ${
                   admin
-                    ? `<div class="flex items-center gap-1.5">
-                         <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
-                         <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
+                    ? `<div class="flex items-center gap-1">
+                         <button type="button" data-toggle-hide-project="${escapeHtml(p.id)}" data-next-hidden="${p.hiddenProject ? '0' : '1'}" class="${p.hiddenProject ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'text-slate-600 hover:bg-slate-100'} font-bold px-2 py-1 rounded text-[11px] transition">${p.hiddenProject ? '🙈 Hiện' : '👁️ Ẩn'}</button>
+                         <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-1.5 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
+                         <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-1.5 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
                        </div>`
                     : `<span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>`
                 }
@@ -1123,16 +1193,24 @@
 
         const actionsTd = admin
           ? `<td class="p-3 text-right whitespace-nowrap">
+               <button type="button" data-toggle-hide-project="${escapeHtml(p.id)}" data-next-hidden="${p.hiddenProject ? '0' : '1'}" class="${p.hiddenProject ? 'text-amber-700 font-extrabold' : 'text-slate-600 font-semibold'} hover:underline mr-2">${p.hiddenProject ? '🙈 Hiện' : '👁️ Ẩn'}</button>
                <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:underline font-semibold mr-2">Sửa</button>
                <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:underline font-semibold">Xóa</button>
              </td>`
           : '';
 
+        const rowCls = p.hiddenProject
+          ? 'border-b border-amber-200 bg-amber-50/50 hover:bg-amber-50 transition opacity-80'
+          : 'border-b border-slate-100 hover:bg-slate-50/80 transition';
+
         return `
-          <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition">
+          <tr class="${rowCls}">
             <td class="p-3 whitespace-nowrap font-semibold text-slate-700">${escapeHtml(formatDisplayDate(p.date))}</td>
             <td class="p-3">
-              <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0" class="font-bold text-slate-900 hover:text-blue-600 text-left transition">${escapeHtml(p.projectName)}</button>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0" class="font-bold text-slate-900 hover:text-blue-600 text-left transition">${escapeHtml(p.projectName)}</button>
+                ${p.hiddenProject ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900">🙈 Đang ẩn</span>` : ''}
+              </div>
             </td>
             <td class="p-3">${escapeHtml(p.bagType)}</td>
             <td class="p-3 font-mono font-semibold">${escapeHtml(p.bagSize)}</td>
@@ -1389,6 +1467,29 @@
     }
 
     if (item.source === 'telegram' && item.tg_file_id) {
+      // Ưu tiên phát trực tiếp qua Cloudflare Pages Function (/api/tg-media) — mượt 100% cho clip 720p/1080p ≤ 20 MB!
+      if (await checkCfMediaProxy()) {
+        if (mySeq !== getCurrentSeq()) return;
+        const cfUrl = buildCfMediaUrl(item.tg_file_id);
+        if (item.type === 'video') {
+          stage.innerHTML = `<video src="${cfUrl}" controls autoplay playsinline preload="metadata" class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
+          const vEl = stage.querySelector('video');
+          if (vEl) {
+            vEl.addEventListener('error', () => {
+              if (mySeq !== getCurrentSeq()) return;
+              stage.innerHTML = `
+                <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-5 text-center max-w-md space-y-2 shadow-2xl">
+                  <div class="text-3xl">🎬</div>
+                  <div class="text-amber-300 text-xs sm:text-sm font-bold leading-relaxed">Clip này vượt quá 20 MB (giới hạn tải của Telegram Bot API). Hãy gửi lại clip ngắn hơn hoặc chọn nén 480p/720p ≤ 20 MB trên Telegram.</div>
+                </div>`;
+            }, { once: true });
+          }
+        } else {
+          stage.innerHTML = `<img src="${cfUrl}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+        }
+        return;
+      }
+
       stage.innerHTML = `<div class="text-white text-xs sm:text-sm font-semibold py-12 text-center">⏳ Đang tải ${item.type === 'video' ? 'clip (có thể mất vài giây lần đầu)' : 'ảnh Full HD'}...</div>`;
       const res = await fetchTelegramMedia(item.tg_file_id);
       if (mySeq !== getCurrentSeq()) return;
@@ -1397,9 +1498,7 @@
         const isVideo = item.type === 'video';
         const admin = isAdmin();
         const msg = isVideo
-          ? admin
-            ? (res && res.error) || 'Clip gốc vượt quá 20 MB (giới hạn tải tự động từ Telegram).'
-            : 'Clip này dung lượng lớn (> 20 MB) chưa được tối ưu bản phát Web. Vui lòng liên hệ bộ phận kỹ thuật / Admin để cập nhật.'
+          ? (res && res.error) || 'Không tải được clip (Google Apps Script giới hạn bộ nhớ với clip > 6–8 MB — hãy bật Cloudflare /api/tg-media để phát mượt tới 20 MB!).'
           : (res && res.error) || 'Không tải được ảnh.';
 
         stage.innerHTML = `
@@ -1843,6 +1942,15 @@
         const pid = galleryBtn.getAttribute('data-open-gallery');
         const idx = parseInt(galleryBtn.getAttribute('data-media-idx') || '0', 10);
         openProjectDetail(pid, idx);
+        return;
+      }
+
+      const hideProjBtn = e.target.closest('[data-toggle-hide-project]');
+      if (hideProjBtn) {
+        if (!isAdmin()) { showAuthOverlay('admin'); return; }
+        const pid = hideProjBtn.getAttribute('data-toggle-hide-project');
+        const nextHidden = hideProjBtn.getAttribute('data-next-hidden') === '1';
+        toggleProjectVisibility(pid, nextHidden, hideProjBtn);
         return;
       }
 
