@@ -117,12 +117,12 @@
     el.innerHTML = `
       <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
         <div class="flex items-center justify-between">
-          <h3 id="cloudAuthTitle" class="text-base font-bold text-slate-900">🔒 Đăng nhập Cloud 24/7</h3>
+          <h3 id="cloudAuthTitle" class="text-base font-bold text-slate-900">🔒 Đăng nhập</h3>
           <button type="button" id="btnCloseCloudAuth" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">×</button>
         </div>
         <p id="cloudAuthDesc" class="text-xs text-slate-500 leading-relaxed">
-          • Nhập mật khẩu <strong>Người xem</strong> để xem &amp; lọc dự án.<br>
-          • Nhập mật khẩu <strong>Admin</strong> để mở khóa Thêm / Sửa / Xóa &amp; nhập Thùng đề xuất.
+          • Nhập mật khẩu <strong>Người xem</strong><br>
+          • Nhập mật khẩu <strong>Admin</strong>
         </p>
         <form id="cloudAuthForm" class="space-y-3">
           <input id="cloudAuthInput" type="password" required placeholder="Nhập mật khẩu..."
@@ -154,7 +154,7 @@
       }
 
       if (ArchiveState.authMode === 'admin' && !isAdmin()) {
-        errEl.textContent = 'Đây là mật khẩu Người xem. Hãy nhập mật khẩu Admin (WEB_ADMIN_PASSWORD) để mở quyền chỉnh sửa!';
+        errEl.textContent = 'Đây là mật khẩu Người xem. Hãy nhập mật khẩu Admin để mở quyền chỉnh sửa!';
         errEl.classList.remove('hidden');
         return;
       }
@@ -163,7 +163,7 @@
       el.classList.add('hidden');
       if (typeof window.showToast === 'function') {
         window.showToast(
-          isAdmin() ? '👑 Đã mở khóa quyền Admin (Chỉnh sửa & Nhập thùng đề xuất)!' : '👁️ Đã đăng nhập chế độ Người xem.',
+          isAdmin() ? '👑 Đã mở khóa quyền Admin!' : '👁️ Đã đăng nhập chế độ Người xem.',
           'success'
         );
       }
@@ -182,17 +182,15 @@
     if (inp) inp.value = '';
 
     if (mode === 'admin') {
-      if (titleEl) titleEl.textContent = '👑 Đăng nhập quyền Admin';
+      if (titleEl) titleEl.textContent = '🔒 Đăng nhập';
       if (descEl) {
-        descEl.innerHTML =
-          'Nhập mật khẩu <strong>Admin</strong> (<code>WEB_ADMIN_PASSWORD</code> trong Apps Script) để mở quyền Thêm / Sửa / Xóa và nhập cột <strong>Thùng Đề Xuất</strong>.';
+        descEl.innerHTML = 'Nhập mật khẩu <strong>Admin</strong>';
       }
       if (inp) inp.placeholder = 'Nhập mật khẩu Admin...';
     } else {
-      if (titleEl) titleEl.textContent = '🔒 Đăng nhập Cloud 24/7';
+      if (titleEl) titleEl.textContent = '🔒 Đăng nhập';
       if (descEl) {
-        descEl.innerHTML =
-          '• Nhập mật khẩu <strong>Người xem</strong> để xem &amp; lọc dự án.<br>• Nhập mật khẩu <strong>Admin</strong> để mở quyền chỉnh sửa &amp; nhập Thùng đề xuất.';
+        descEl.innerHTML = '• Nhập mật khẩu <strong>Người xem</strong><br>• Nhập mật khẩu <strong>Admin</strong>';
       }
       if (inp) inp.placeholder = 'Nhập mật khẩu Người xem hoặc Admin...';
     }
@@ -267,9 +265,9 @@
     const fit = item.carton_fit || 'unknown';
     const evalText =
       fit === 'fit'
-        ? 'Vừa chuẩn quy cách'
+        ? 'Phù hợp quy cách'
         : fit === 'not_fit'
-          ? 'Không vừa — Cần đổi kích thước thùng'
+          ? 'Không phù hợp — Cần đổi kích thước thùng'
           : 'Đang đánh giá';
 
     const retests = Array.isArray(item.retests) ? item.retests : [];
@@ -535,7 +533,7 @@
       const tsLabel = rt.added_at ? `🕒 Lúc ${rt.added_at}` : `📅 ${newDate}`;
       const retestNote = rt.changes && rt.changes.notes ? String(rt.changes.notes) : '';
 
-      const fitLabel = v => (v === 'fit' ? '✔ Vừa thùng (Đạt)' : v === 'not_fit' ? '✘ Không vừa' : '⏳ Đang đánh giá');
+      const fitLabel = v => (v === 'fit' ? '✔ Phù Hợp' : v === 'not_fit' ? '✘ Không Phù Hợp' : '⏳ Đang đánh giá');
       const diffLines = [];
       if (oldBagType !== proj.bagType) diffLines.push(`• Loại túi: ${oldBagType} ➔ ${proj.bagType}`);
       if (oldBagSize !== proj.bagSize) diffLines.push(`• Size túi: ${oldBagSize} ➔ ${proj.bagSize}`);
@@ -579,7 +577,7 @@
       const isImprovedFit = proj.cartonFit === 'fit';
       const newBox = buildSingleSpecBoxHtml({
         theme: isImprovedFit ? 'green' : 'amber',
-        title: isImprovedFit ? '✔ Quy cách mới (Đã cải thiện • Đạt)' : '⚠ Quy cách thử lại (Vẫn chưa vừa)',
+        title: isImprovedFit ? '✔ Quy cách mới (Đã cải thiện • Phù Hợp)' : '⚠ Quy cách thử lại (Không Phù Hợp)',
         badgeText: tsLabel,
         bagType: proj.bagType,
         bagSize: proj.bagSize,
@@ -595,13 +593,13 @@
       return `<div class="${spaceCls}">${oldBox}${newBox}</div>`;
     }
 
-    // Trường hợp 2: Dự án CHƯA BỔ SUNG -> Vừa thùng = Ô XANH LÁ • Không vừa = Ô ĐỎ • Đang đánh giá = Ô VÀNG
+    // Trường hợp 2: Dự án CHƯA BỔ SUNG -> Phù hợp = Ô XANH LÁ • Không phù hợp = Ô ĐỎ • Đang đánh giá = Ô VÀNG
     const theme = proj.cartonFit === 'fit' ? 'green' : proj.cartonFit === 'not_fit' ? 'red' : 'amber';
     const title =
       proj.cartonFit === 'fit'
-        ? '✔ Quy cách đạt (Vừa thùng)'
+        ? '✔ Quy cách Phù Hợp'
         : proj.cartonFit === 'not_fit'
-          ? '✘ Quy cách không vừa'
+          ? '✘ Quy cách Không Phù Hợp'
           : '⏳ Quy cách đang đánh giá';
 
     const singleBox = buildSingleSpecBoxHtml({
@@ -1218,10 +1216,10 @@
 
   function buildFitBadgeHtml(p) {
     if (p.cartonFit === 'fit') {
-      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">✔ Vừa Thùng</span>`;
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">✔ Phù Hợp</span>`;
     }
     if (p.cartonFit === 'not_fit') {
-      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">✘ Không Vừa</span>`;
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">✘ Không Phù Hợp</span>`;
     }
     return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">⏳ Đang Đánh Giá</span>`;
   }
@@ -1392,16 +1390,16 @@
         const fitCellHtml = admin
           ? `<div class="flex flex-col gap-1">
                <div class="flex items-center gap-1">
-                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border transition ${
+                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border whitespace-nowrap transition ${
                    p.cartonFit === 'fit'
                      ? 'bg-emerald-600 text-white border-emerald-600'
                      : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-                 }">✔ Vừa</button>
-                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="not_fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border transition ${
+                 }">✔ Phù Hợp</button>
+                 <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="not_fit" class="px-2 py-0.5 rounded-md text-[11px] font-bold border whitespace-nowrap transition ${
                    p.cartonFit === 'not_fit'
                      ? 'bg-rose-600 text-white border-rose-600'
                      : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
-                 }">✘ Không vừa</button>
+                 }">✘ Không Phù Hợp</button>
                </div>
              </div>`
           : buildFitBadgeHtml(p);
@@ -1421,8 +1419,8 @@
                    p.suggestedCartonSize
                      ? `<div class="flex items-center gap-1 text-[10px]">
                           <span class="text-slate-500 font-semibold whitespace-nowrap">Check cuối:</span>
-                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="fit" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap transition" title="Áp dụng thùng đề xuất này & chốt Đạt">✔ Vừa (Chốt)</button>
-                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="not_fit" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold whitespace-nowrap transition" title="Ghi nhận đã thử thùng đề xuất nhưng vẫn không vừa">✘ Vẫn K.vừa</button>
+                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="fit" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap transition" title="Áp dụng thùng đề xuất này & chốt Phù Hợp">✔ Phù Hợp</button>
+                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="not_fit" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold whitespace-nowrap transition" title="Ghi nhận đã thử thùng đề xuất nhưng vẫn Không Phù Hợp">✘ Không Phù Hợp</button>
                         </div>`
                      : ''
                  }
@@ -2060,14 +2058,14 @@
       ${
         proj.cartonFit === 'not_fit'
           ? `<div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
-               <div class="font-bold text-rose-800">✘ Kết quả: Không vừa thùng thử</div>
+               <div class="font-bold text-rose-800">✘ Kết quả: Không Phù Hợp</div>
                <div class="text-rose-700">👉 <strong>Thùng đề xuất:</strong> <span class="font-mono font-bold underline">${escapeHtml(proj.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
                ${
                  isAdmin() && proj.suggestedCartonSize
                    ? `<div class="pt-2 border-t border-rose-200/80 flex flex-wrap items-center gap-2 text-xs">
                         <span class="font-bold text-slate-700">Checklist lần cuối:</span>
-                        <button type="button" id="btnDetailProposedFit" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition">✔ Thùng đề xuất Vừa (Chốt Đạt)</button>
-                        <button type="button" id="btnDetailProposedNotFit" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] transition">✘ Vẫn Không Vừa</button>
+                        <button type="button" id="btnDetailProposedFit" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition">✔ Thùng đề xuất Phù Hợp (Chốt)</button>
+                        <button type="button" id="btnDetailProposedNotFit" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] transition">✘ Vẫn Không Phù Hợp</button>
                       </div>`
                    : ''
                }
