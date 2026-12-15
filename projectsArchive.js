@@ -1519,6 +1519,53 @@
     document.getElementById('prjSuggestedCartonInput').value = project?.suggestedCartonSize || '';
     document.getElementById('prjNotesInput').value = project?.notes || '';
 
+    // Khối chỉnh sửa/khôi phục Quy cách CŨ (chỉ hiện khi Sửa dự án đã có bổ sung/thay đổi)
+    const notesEl = document.getElementById('prjNotesInput');
+    let oldBox = document.getElementById('prjInitialSpecEditorBox');
+    if (!oldBox && notesEl && notesEl.parentElement && notesEl.parentElement.parentElement) {
+      oldBox = document.createElement('div');
+      oldBox.id = 'prjInitialSpecEditorBox';
+      oldBox.className = 'hidden p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2';
+      oldBox.innerHTML = `
+        <div class="text-xs font-extrabold text-rose-800">✘ Quy cách CŨ (Trước khi thay đổi — luôn giữ cố định)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-rose-700 mb-0.5">Loại túi cũ</label>
+            <input type="text" id="prjOldBagTypeInput" class="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-rose-700 mb-0.5">Size túi cũ</label>
+            <input type="text" id="prjOldBagSizeInput" class="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-rose-700 mb-0.5">KL túi cũ</label>
+            <input type="text" id="prjOldBagWeightInput" class="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-rose-700 mb-0.5">SL / thùng cũ</label>
+            <input type="text" id="prjOldBagsPerCartonInput" class="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
+          </div>
+          <div class="col-span-2">
+            <label class="block text-[10px] font-bold text-rose-700 mb-0.5">Size thùng thử CŨ (trước khi đổi)</label>
+            <input type="text" id="prjOldCartonSizeInput" placeholder="VD: 40x25x11cm" class="w-full bg-white border border-rose-300 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-900">
+          </div>
+        </div>
+      `;
+      notesEl.parentElement.parentElement.insertBefore(oldBox, notesEl.parentElement);
+    }
+    if (oldBox) {
+      const showOldEditor = Boolean(ArchiveState.editingId && (project?.latestRetest || project?.initialSpec));
+      oldBox.classList.toggle('hidden', !showOldEditor);
+      if (showOldEditor) {
+        const init = project.initialSpec || {};
+        document.getElementById('prjOldBagTypeInput').value = init.bag_type || (project.bagType !== '--' ? project.bagType : '');
+        document.getElementById('prjOldBagSizeInput').value = init.bag_size || (project.bagSize !== '--' ? project.bagSize : '');
+        document.getElementById('prjOldBagWeightInput').value = init.bag_weight || (project.bagWeight !== '--' ? project.bagWeight : '');
+        document.getElementById('prjOldBagsPerCartonInput').value = init.bags_per_carton || (project.bagsPerCarton !== '--' ? project.bagsPerCarton : '');
+        document.getElementById('prjOldCartonSizeInput').value = init.trial_carton_size || (project.cartonSize !== '--' ? project.cartonSize : '');
+      }
+    }
+
     toggleSuggestedCartonRow();
     renderPendingMediaPreview();
     modal.classList.remove('hidden');
@@ -1632,6 +1679,17 @@
       required_carton_size: fitVal === 'fit' ? '' : suggested,
       notes: document.getElementById('prjNotesInput').value.trim()
     };
+
+    const oldBox = document.getElementById('prjInitialSpecEditorBox');
+    if (ArchiveState.editingId && oldBox && !oldBox.classList.contains('hidden')) {
+      fields._initial_spec = {
+        bag_type: (document.getElementById('prjOldBagTypeInput')?.value || '').trim(),
+        bag_size: (document.getElementById('prjOldBagSizeInput')?.value || '').trim(),
+        bag_weight: (document.getElementById('prjOldBagWeightInput')?.value || '').trim(),
+        bags_per_carton: (document.getElementById('prjOldBagsPerCartonInput')?.value || '').trim(),
+        trial_carton_size: (document.getElementById('prjOldCartonSizeInput')?.value || '').trim()
+      };
+    }
 
     const btn = document.getElementById('btnSubmitProjectForm');
     if (btn) btn.disabled = true;
