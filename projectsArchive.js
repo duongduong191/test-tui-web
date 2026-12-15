@@ -230,6 +230,8 @@
       arr.forEach((ph, idx) => {
         media.push({
           type: 'image',
+          mediaId: String(ph.id || ''),
+          hidden: Boolean(ph.hidden),
           source: ph.source || (String(ph.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
           tg_file_id: ph.tg_file_id || (String(ph.id || '').startsWith('tg:') ? String(ph.id).slice(3) : ''),
           url: ph.thumb || ph.full || '',
@@ -244,6 +246,8 @@
     (item.video_items || []).forEach((v, idx) => {
       media.push({
         type: 'video',
+        mediaId: String(v.id || ''),
+        hidden: Boolean(v.hidden),
         source: v.source || (String(v.id || '').startsWith('tg:') ? 'telegram' : 'drive'),
         tg_file_id: v.tg_file_id || (String(v.id || '').startsWith('tg:') ? String(v.id).slice(3) : ''),
         url: v.preview || '',
@@ -262,6 +266,9 @@
           ? 'Không vừa — Cần đổi kích thước thùng'
           : 'Đang đánh giá';
 
+    const retests = Array.isArray(item.retests) ? item.retests : [];
+    const latestRetest = retests.length ? retests[retests.length - 1] : null;
+
     return {
       id: String(item.id),
       rawId: Number(item.id),
@@ -279,11 +286,48 @@
       notes: item.notes || '',
       driveFolderUrl: item.drive_folder_url || '',
       media,
+      retests,
+      latestRetest,
       status: 'published',
       source: 'telegram',
       sender: '',
       updatedAt: item.created_at || ''
     };
+  }
+
+  function getRetestFieldClass(proj, fieldKey, normalCls) {
+    const rt = proj && proj.latestRetest;
+    if (rt && Array.isArray(rt.updated_fields) && rt.updated_fields.includes(fieldKey)) {
+      return 'text-emerald-700 font-extrabold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block';
+    }
+    return normalCls;
+  }
+
+  function buildRetestSummaryBoxHtml(proj) {
+    const rt = proj && proj.latestRetest;
+    if (!rt) return '';
+    const labels = {
+      bag_type: 'Loại túi mới',
+      bag_size: 'Size túi mới',
+      bag_weight: 'Khối lượng mới',
+      bags_per_carton: 'SL/thùng mới',
+      trial_carton_size: 'Size thùng thử mới',
+      required_carton_size: 'Đề xuất mới',
+      notes: 'Nội dung bổ sung'
+    };
+    const changes = rt.changes || {};
+    const rows = Object.keys(changes)
+      .filter(k => changes[k])
+      .map(k => `<div>• <strong>${escapeHtml(labels[k] || k)}:</strong> <span class="font-mono font-bold">${escapeHtml(changes[k])}</span></div>`)
+      .join('');
+    return `
+      <div class="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-800 space-y-1">
+        <div class="font-extrabold text-emerald-700 flex items-center justify-between gap-2">
+          <span>🔄 Đã bổ sung thử lại</span>
+          <span class="font-mono text-[11px] bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">📅 ${escapeHtml(formatDisplayDate(rt.retest_date || proj.date))}</span>
+        </div>
+        ${rows ? `<div class="text-[11px] text-emerald-700 leading-relaxed space-y-0.5">${rows}</div>` : ''}
+      </div>`;
   }
 
   const MEDIA_BROWSER_CACHE = 'ptb_tg_media_cache_v1';
@@ -977,31 +1021,32 @@
               <div>
                 <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
                   <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1">
-                    <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
-                    ${sourceBadge}
+                    <span class="${getRetestFieldClass(p, 'test_date', 'font-semibold text-slate-500')}">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
+                    ${p.latestRetest ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-200">🔄 Đã bổ sung</span>` : sourceBadge}
                   </div>
                   <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug">${escapeHtml(p.projectName)}</h3>
 
                   <div class="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 group-hover:bg-blue-50/40 transition p-3 rounded-xl border border-slate-100">
                     <div>
                       <span class="text-[10px] text-slate-400 block">Loại Túi</span>
-                      <strong class="text-slate-800">${escapeHtml(p.bagType)}</strong>
+                      <strong class="${getRetestFieldClass(p, 'bag_type', 'text-slate-800')}">${escapeHtml(p.bagType)}</strong>
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">Size Túi</span>
-                      <strong class="text-slate-800 font-mono">${escapeHtml(p.bagSize)}</strong>
+                      <strong class="${getRetestFieldClass(p, 'bag_size', 'text-slate-800 font-mono')}">${escapeHtml(p.bagSize)}</strong>
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">KL Túi (Túi / Thùng)</span>
-                      <span class="text-slate-800 font-semibold">${weightAndPack}</span>
+                      <span class="${getRetestFieldClass(p, 'bag_weight', 'text-slate-800 font-semibold')}">${weightAndPack}</span>
                     </div>
                     <div>
                       <span class="text-[10px] text-slate-400 block">Size Thùng Thử</span>
-                      <strong class="text-slate-800 font-mono">${escapeHtml(p.cartonSize)}</strong>
+                      <strong class="${getRetestFieldClass(p, 'trial_carton_size', 'text-slate-800 font-mono')}">${escapeHtml(p.cartonSize)}</strong>
                     </div>
                   </div>
                 </div>
 
+                ${buildRetestSummaryBoxHtml(p)}
                 ${adminFitToggleHtml}
                 ${notFitSuggestionBox}
 
@@ -1449,21 +1494,23 @@
       <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Loại Túi</span>
-          <span class="text-sm font-bold text-slate-900">${escapeHtml(proj.bagType)}</span>
+          <span class="text-sm ${getRetestFieldClass(proj, 'bag_type', 'font-bold text-slate-900')}">${escapeHtml(proj.bagType)}</span>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Túi</span>
-          <span class="text-sm font-mono font-bold text-slate-900">${escapeHtml(proj.bagSize)}</span>
+          <span class="text-sm font-mono ${getRetestFieldClass(proj, 'bag_size', 'font-bold text-slate-900')}">${escapeHtml(proj.bagSize)}</span>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">KL Túi &amp; SL / Thùng</span>
-          <span class="text-sm font-bold text-blue-700">${weightPack}</span>
+          <span class="text-sm ${getRetestFieldClass(proj, 'bag_weight', 'font-bold text-blue-700')}">${weightPack}</span>
         </div>
         <div>
           <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Thùng Thử</span>
-          <span class="text-sm font-mono font-bold text-slate-900">${escapeHtml(proj.cartonSize)}</span>
+          <span class="text-sm font-mono ${getRetestFieldClass(proj, 'trial_carton_size', 'font-bold text-slate-900')}">${escapeHtml(proj.cartonSize)}</span>
         </div>
       </div>
+
+      ${buildRetestSummaryBoxHtml(proj)}
 
       ${
         proj.cartonFit === 'not_fit'
@@ -1509,17 +1556,20 @@
       }
     }
 
-    // Dải ảnh & clip thu nhỏ
+    // Dải ảnh & clip thu nhỏ (có dấu 🙈 cho ảnh đang ẩn với khách khi Admin xem)
     const thumbsRow = document.getElementById('detailThumbsRow');
     if (thumbsRow) {
       if (detailState.media.length > 0) {
         thumbsRow.innerHTML = detailState.media
           .map((m, idx) => {
             const activeCls = idx === detailState.index ? 'ring-2 ring-sky-400 border-sky-400' : 'border-slate-700 opacity-75 hover:opacity-100';
+            const hiddenOverlay = m.hidden
+              ? `<span class="absolute inset-0 bg-black/60 text-white text-[11px] font-bold flex items-center justify-center">🙈</span>`
+              : '';
             if (m.type === 'video') {
-              return `<button type="button" data-detail-thumb="${idx}" class="w-14 h-14 rounded-lg bg-slate-800 text-white text-[10px] font-bold flex-shrink-0 flex flex-col items-center justify-center border ${activeCls}"><span>▶</span><span>Clip</span></button>`;
+              return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg bg-slate-800 text-white text-[10px] font-bold flex-shrink-0 flex flex-col items-center justify-center border overflow-hidden ${activeCls}"><span>▶</span><span>Clip</span>${hiddenOverlay}</button>`;
             }
-            return `<button type="button" data-detail-thumb="${idx}" class="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 border ${activeCls}">${renderImgTag(m, 'w-full h-full object-cover', m.name)}</button>`;
+            return `<button type="button" data-detail-thumb="${idx}" class="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 border ${activeCls}">${renderImgTag(m, 'w-full h-full object-cover', m.name)}${hiddenOverlay}</button>`;
           })
           .join('');
       } else {
@@ -1530,6 +1580,39 @@
     document.getElementById('modalProjectDetail').classList.remove('hidden');
     hydrateTelegramImages('#modalProjectDetail');
     renderDetailSlide();
+  }
+
+  async function toggleCurrentDetailMediaVisibility() {
+    if (!isAdmin()) return;
+    const item = detailState.media[detailState.index];
+    if (!item || !item.mediaId || !detailState.projectId) return;
+    const btn = document.getElementById('btnDetailToggleHide');
+    const nextHidden = !item.hidden;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Đang lưu...';
+    }
+    try {
+      await gasPost({
+        api_action: 'toggle_media_visibility',
+        id: Number(detailState.projectId),
+        media_id: item.mediaId,
+        hidden: nextHidden
+      });
+      item.hidden = nextHidden;
+      await fetchProjects(false);
+      // Mở lại đúng vị trí slide hiện tại để cập nhật badge 🙈 & nút Ẩn/Hiện
+      openProjectDetail(detailState.projectId, detailState.index);
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          nextHidden ? '🙈 Đã ẩn ảnh/clip này khỏi chế độ Khách xem!' : '👁️ Đã hiện lại ảnh/clip này cho Khách xem!',
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không đổi được trạng thái hiển thị: ' + err.message);
+      if (btn) btn.disabled = false;
+    }
   }
 
   function renderDetailSlide() {
@@ -1543,10 +1626,38 @@
     const item = detailState.media[detailState.index] || null;
 
     if (counter) counter.textContent = total ? `${detailState.index + 1} / ${total}` : '0 / 0';
-    if (caption) caption.textContent = item ? item.name || item.slotLabel || '' : 'Chưa có ảnh / clip';
+    if (caption) {
+      const hiddenTag = item && item.hidden ? ' (🙈 Đang ẩn với khách)' : '';
+      caption.textContent = item ? (item.name || item.slotLabel || '') + hiddenTag : 'Chưa có ảnh / clip';
+    }
     if (prevBtn) prevBtn.classList.toggle('hidden', total <= 1);
     if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
     if (fsBtn) fsBtn.classList.toggle('hidden', total === 0);
+
+    // Nút Ẩn/Hiện ảnh cho Khách (chỉ hiện với Admin)
+    if (fsBtn && fsBtn.parentElement) {
+      let toggleBtn = document.getElementById('btnDetailToggleHide');
+      if (!toggleBtn) {
+        toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.id = 'btnDetailToggleHide';
+        toggleBtn.addEventListener('click', toggleCurrentDetailMediaVisibility);
+        fsBtn.parentElement.insertBefore(toggleBtn, fsBtn);
+      }
+      if (isAdmin() && item && item.mediaId) {
+        toggleBtn.disabled = false;
+        toggleBtn.classList.remove('hidden');
+        if (item.hidden) {
+          toggleBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition';
+          toggleBtn.textContent = '🙈 Đang ẩn — Bấm để Hiện';
+        } else {
+          toggleBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-semibold text-[11px] border border-slate-500 transition';
+          toggleBtn.textContent = '👁️ Ẩn với khách';
+        }
+      } else {
+        toggleBtn.classList.add('hidden');
+      }
+    }
 
     // Highlight thumbnail đang chọn
     document.querySelectorAll('#detailThumbsRow [data-detail-thumb]').forEach(btn => {
