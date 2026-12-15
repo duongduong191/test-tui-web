@@ -286,7 +286,7 @@
     };
   }
 
-  // --- Tải ảnh / clip trực tiếp từ Telegram qua proxy Apps Script ---
+  // --- Tải ảnh / clip trực tiếp từ Telegram qua proxy Apps Script (hỗ trợ cả Drive streaming cho clip 5–20MB) ---
   async function fetchTelegramMedia(tgFileId) {
     if (!tgFileId) return null;
     if (tgMediaCache.has(tgFileId)) return tgMediaCache.get(tgFileId);
@@ -299,14 +299,20 @@
         const resp = await fetch(`${ArchiveState.apiUrl}?${params.toString()}`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
-        if (!data || !data.ok || !data.data_url) {
+        if (!data || !data.ok || (!data.data_url && !data.drive_preview)) {
           return {
             ok: false,
             too_large: Boolean(data && data.too_large),
             error: (data && data.error) || 'Không tải được từ Telegram'
           };
         }
-        const entry = { ok: true, data_url: data.data_url, mime: data.mime || 'image/jpeg' };
+        const entry = {
+          ok: true,
+          data_url: data.data_url || '',
+          drive_preview: data.drive_preview || '',
+          drive_download: data.drive_download || '',
+          mime: data.mime || 'image/jpeg'
+        };
         tgMediaCache.set(tgFileId, entry);
         return entry;
       } catch (err) {
@@ -321,9 +327,9 @@
   }
 
   let hydrateRunSeq = 0;
-  function hydrateTelegramImages() {
+  function hydrateTelegramImages(rootSelector = '#tabProjects, #modalProjectDetail') {
     const seq = ++hydrateRunSeq;
-    const imgs = Array.from(document.querySelectorAll('#tabProjects img[data-tg-id]'));
+    const imgs = Array.from(document.querySelectorAll(`${rootSelector} img[data-tg-id]`));
     if (!imgs.length) return;
     let cursor = 0;
     const MAX_CONCURRENT = 4;
@@ -347,7 +353,22 @@
     }
   }
 
-  // --- Cập nhật giao diện theo Phân quyền (Người xem vs Admin) ---
+  // --- Cập nhật giao diện theo Phân quyền (Người xem: chỉ tab Dự Án • Admin: đủ 6 tab) ---
+  function enforceViewerTabOnly() {
+    if (isAdmin()) return;
+    document.querySelectorAll('.tab-content-panel').forEach(sec => {
+      sec.classList.toggle('hidden', sec.id !== 'tabProjects');
+    });
+    document.querySelectorAll('[data-tab-target]').forEach(btn => {
+      const isProj = btn.getAttribute('data-tab-target') === 'tabProjects';
+      btn.classList.toggle('border-blue-500', isProj);
+      btn.classList.toggle('text-blue-400', isProj);
+      btn.classList.toggle('font-semibold', isProj);
+      btn.classList.toggle('border-transparent', !isProj);
+      btn.classList.toggle('text-slate-400', !isProj);
+    });
+  }
+
   function updateRoleUI() {
     const admin = isAdmin();
     const badge = document.getElementById('webRoleBadge');
@@ -355,12 +376,25 @@
     const btnSaveSpec = document.getElementById('btnSaveSpecToProjects');
     const btnNewProj = document.getElementById('btnOpenNewProjectModal');
     const thActions = document.getElementById('thTableActions');
+    const headerActions = document.getElementById('headerAdminActions');
+    const botLink = document.getElementById('botTelegramDirectLink');
+    const botGuideBtn = document.getElementById('btnToggleBotGuide');
+    const botGuidePanel = document.getElementById('botGuideCollapsePanel');
+
+    // Ẩn/hiện 5 tab thiết kế & quản lý thùng theo quyền Admin
+    document.querySelectorAll('[data-admin-only-tab="true"]').forEach(btn => {
+      btn.classList.toggle('hidden', !admin);
+    });
+    if (headerActions) headerActions.classList.toggle('hidden', !admin);
+    if (botLink) botLink.classList.toggle('hidden', !admin);
+    if (botGuideBtn) botGuideBtn.classList.toggle('hidden', !admin);
+    if (!admin && botGuidePanel) botGuidePanel.classList.add('hidden');
 
     if (badge) {
       if (admin) {
         badge.className =
           'inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-amber-400/20 border border-amber-400 text-amber-200';
-        badge.textContent = '👑 Quyền Admin (Chỉnh sửa)';
+        badge.textContent = '👑 Quyền Admin (6 Tab • Chỉnh sửa)';
       } else {
         badge.className =
           'inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-slate-800/90 border border-slate-600 text-slate-200';
@@ -383,6 +417,10 @@
     if (btnSaveSpec) btnSaveSpec.classList.toggle('hidden', !admin);
     if (btnNewProj) btnNewProj.classList.toggle('hidden', !admin);
     if (thActions) thActions.classList.toggle('hidden', !admin);
+
+    if (!admin) {
+      enforceViewerTabOnly();
+    }
   }
 
   function updateStatFilterCardsUI() {
@@ -673,22 +711,22 @@
         if (firstMedia) {
           if (firstMedia.type === 'video') {
             coverHtml = `
-              <div class="relative h-48 bg-slate-900 cursor-pointer group overflow-hidden flex items-center justify-center" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+              <div class="relative h-48 bg-slate-900 cursor-pointer group overflow-hidden flex items-center justify-center" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
                 <div class="flex flex-col items-center gap-2 text-white">
                   <span class="w-12 h-12 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg font-bold text-lg">▶</span>
-                  <span class="text-xs font-semibold opacity-90">Bấm để phát Clip đóng thùng</span>
+                  <span class="text-xs font-semibold opacity-90">Bấm để xem chi tiết &amp; phát Clip</span>
                 </div>
               </div>`;
           } else {
             coverHtml = `
-              <div class="relative h-48 bg-slate-100 cursor-pointer group overflow-hidden" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+              <div class="relative h-48 bg-slate-100 cursor-pointer group overflow-hidden" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
                 ${renderImgTag(firstMedia, 'w-full h-full object-cover group-hover:scale-105 transition duration-300', p.projectName)}
               </div>`;
           }
         } else {
           coverHtml = `
-            <div class="h-32 bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center text-slate-400 text-xs">
-              <span>Chưa có ảnh / clip đính kèm</span>
+            <div class="h-32 bg-gradient-to-br from-slate-100 to-slate-200 cursor-pointer flex flex-col items-center justify-center text-slate-400 text-xs" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0">
+              <span>Bấm để xem thông tin dự án</span>
             </div>`;
         }
 
@@ -700,17 +738,18 @@
                 .slice(0, 6)
                 .map((m, idx) => {
                   if (m.type === 'video') {
-                    return `<button type="button" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="${idx}" class="relative w-11 h-11 rounded-lg bg-slate-900 text-white text-[10px] font-bold flex-shrink-0 flex items-center justify-center border border-slate-300 hover:border-blue-500">▶ Clip</button>`;
+                    return `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${idx}" class="relative w-11 h-11 rounded-lg bg-slate-900 text-white text-[10px] font-bold flex-shrink-0 flex items-center justify-center border border-slate-300 hover:border-blue-500">▶ Clip</button>`;
                   }
-                  return `<button type="button" data-open-gallery="${escapeHtml(p.id)}" data-media-idx="${idx}" class="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 border border-slate-200 hover:border-blue-500">${renderImgTag(m, 'w-full h-full object-cover', m.name)}</button>`;
+                  return `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${idx}" class="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 border border-slate-200 hover:border-blue-500">${renderImgTag(m, 'w-full h-full object-cover', m.name)}</button>`;
                 })
                 .join('')}
-              ${media.length > 6 ? `<span class="text-[11px] font-bold text-slate-500 pl-1">+${media.length - 6}</span>` : ''}
+              ${media.length > 6 ? `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="6" class="text-[11px] font-bold text-blue-600 hover:underline pl-1">+${media.length - 6}</button>` : ''}
             </div>`;
         }
 
+        const admin = isAdmin();
         const hasTgDirect = media.some(m => m.source === 'telegram');
-        const sourceBadge = hasTgDirect
+        const sourceBadge = admin && hasTgDirect
           ? `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-700 font-semibold text-[10px]">Telegram trực tiếp</span>`
           : `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]">Cloud 24/7</span>`;
 
@@ -719,7 +758,6 @@
             ? `${escapeHtml(p.bagWeight)} <span class="text-blue-700 font-bold">(${escapeHtml(p.bagsPerCarton)})</span>`
             : escapeHtml(p.bagWeight);
 
-        const admin = isAdmin();
         const adminFitToggleHtml = admin
           ? `<div class="mt-2 flex items-center gap-1.5 text-[11px]">
                <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-lg font-bold border transition ${
@@ -760,12 +798,12 @@
           <article class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col">
             <div class="relative">
               ${coverHtml}
-              <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+              <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 pointer-events-none">
                 ${buildFitBadgeHtml(p)}
               </div>
               ${
                 media.length > 0
-                  ? `<div class="absolute bottom-2 right-2 bg-slate-900/80 text-white text-[10px] font-semibold px-2 py-0.5 rounded-md backdrop-blur-sm">
+                  ? `<div class="absolute bottom-2 right-2 bg-slate-900/80 text-white text-[10px] font-semibold px-2 py-0.5 rounded-md backdrop-blur-sm pointer-events-none">
                        ${imgCount > 0 ? `📷 ${imgCount} ảnh` : ''} ${vidCount > 0 ? `🎬 ${vidCount} clip` : ''}
                      </div>`
                   : ''
@@ -776,28 +814,30 @@
 
             <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
               <div>
-                <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1">
-                  <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
-                  ${sourceBadge}
-                </div>
-                <h3 class="text-sm font-bold text-slate-900 leading-snug">${escapeHtml(p.projectName)}</h3>
+                <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+                  <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 mb-1">
+                    <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
+                    ${sourceBadge}
+                  </div>
+                  <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug">${escapeHtml(p.projectName)}</h3>
 
-                <div class="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-100">
-                  <div>
-                    <span class="text-[10px] text-slate-400 block">Loại Túi</span>
-                    <strong class="text-slate-800">${escapeHtml(p.bagType)}</strong>
-                  </div>
-                  <div>
-                    <span class="text-[10px] text-slate-400 block">Size Túi</span>
-                    <strong class="text-slate-800 font-mono">${escapeHtml(p.bagSize)}</strong>
-                  </div>
-                  <div>
-                    <span class="text-[10px] text-slate-400 block">KL Túi (Túi / Thùng)</span>
-                    <span class="text-slate-800 font-semibold">${weightAndPack}</span>
-                  </div>
-                  <div>
-                    <span class="text-[10px] text-slate-400 block">Size Thùng Thử</span>
-                    <strong class="text-slate-800 font-mono">${escapeHtml(p.cartonSize)}</strong>
+                  <div class="mt-3 grid grid-cols-2 gap-2 text-xs bg-slate-50 group-hover:bg-blue-50/40 transition p-3 rounded-xl border border-slate-100">
+                    <div>
+                      <span class="text-[10px] text-slate-400 block">Loại Túi</span>
+                      <strong class="text-slate-800">${escapeHtml(p.bagType)}</strong>
+                    </div>
+                    <div>
+                      <span class="text-[10px] text-slate-400 block">Size Túi</span>
+                      <strong class="text-slate-800 font-mono">${escapeHtml(p.bagSize)}</strong>
+                    </div>
+                    <div>
+                      <span class="text-[10px] text-slate-400 block">KL Túi (Túi / Thùng)</span>
+                      <span class="text-slate-800 font-semibold">${weightAndPack}</span>
+                    </div>
+                    <div>
+                      <span class="text-[10px] text-slate-400 block">Size Thùng Thử</span>
+                      <strong class="text-slate-800 font-mono">${escapeHtml(p.cartonSize)}</strong>
+                    </div>
                   </div>
                 </div>
 
@@ -812,14 +852,17 @@
               </div>
 
               <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>
+                <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}" class="text-blue-600 hover:text-blue-800 font-bold text-[11px] flex items-center gap-1 transition">
+                  <span>Xem chi tiết &amp; ảnh</span>
+                  <span>→</span>
+                </button>
                 ${
                   admin
                     ? `<div class="flex items-center gap-1.5">
                          <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
                          <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-2 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
                        </div>`
-                    : `<span class="text-[10px] text-slate-400">Chỉ xem</span>`
+                    : `<span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>`
                 }
               </div>
             </div>
@@ -1078,7 +1121,312 @@
     }
   }
 
-  // --- Lightbox Xem Ảnh Full HD & Phát Video (Telegram trực tiếp + Drive cũ) ---
+  // --- Admin: Tải clip từ máy lên Google Drive của dự án để mọi khách xem trực tiếp trên Web ---
+  async function uploadWebVideoForProject(projectId, file, statusEl) {
+    if (!isAdmin()) {
+      showAuthOverlay('admin');
+      return;
+    }
+    if (!file) return;
+    if (file.size > 35 * 1024 * 1024) {
+      alert('Clip đang chọn lớn hơn 35 MB. Vui lòng nén nhẹ dưới 35 MB để tải lên Web mượt hơn.');
+      return;
+    }
+    if (statusEl) statusEl.textContent = '⏳ Đang tải clip lên Web (Google Drive)... vui lòng chờ vài giây...';
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const comma = result.indexOf(',');
+          resolve(comma !== -1 ? result.slice(comma + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Không đọc được file clip'));
+        reader.readAsDataURL(file);
+      });
+      await gasPost({
+        api_action: 'upload_video',
+        id: Number(projectId),
+        base64: b64,
+        filename: file.name || 'clip_dong_thung.mp4',
+        mime_type: file.type || 'video/mp4'
+      });
+      if (statusEl) statusEl.textContent = '✅ Đã tải clip lên Web! Mọi khách đều có thể xem trực tiếp ngay.';
+      await fetchProjects(false);
+      // Nếu đang mở modal chi tiết của dự án này, nạp lại để phát clip mới ngay
+      const detailOpen = !document.getElementById('modalProjectDetail')?.classList.contains('hidden');
+      if (detailOpen && String(detailState.projectId) === String(projectId)) {
+        const updatedProj = ArchiveState.projects.find(p => p.id === String(projectId));
+        if (updatedProj) {
+          openProjectDetail(updatedProj.id, Math.max(0, updatedProj.media.length - 1));
+        }
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast('✅ Đã tải clip lên Web thành công! Khách có thể xem trực tiếp.', 'success');
+      }
+    } catch (err) {
+      if (statusEl) statusEl.innerHTML = `<span class="text-rose-400 font-semibold">Lỗi tải clip: ${escapeHtml(err.message)}</span>`;
+      else alert('Lỗi tải clip lên Web: ' + err.message);
+    }
+  }
+
+  // --- Trình hiển thị Ảnh / Video dùng chung (cho cả Modal Chi Tiết và Lightbox Phóng To) ---
+  async function renderMediaIntoStage(stage, item, projectId, seqRef, getCurrentSeq, isFullscreen) {
+    const mySeq = seqRef();
+    const maxH = isFullscreen ? 'max-h-[75vh]' : 'max-h-[52vh]';
+    const iframeCls = isFullscreen
+      ? 'w-[82vw] max-w-4xl h-[72vh] rounded-xl shadow-2xl bg-black border-0'
+      : 'w-full h-[300px] sm:h-[380px] rounded-xl shadow-lg bg-black border-0';
+
+    if (!item) {
+      stage.innerHTML = `<div class="text-slate-400 text-xs py-12 text-center">Dự án này chưa có hình ảnh hoặc clip đính kèm.</div>`;
+      return;
+    }
+
+    if (item.source === 'telegram' && item.tg_file_id) {
+      stage.innerHTML = `<div class="text-white text-xs sm:text-sm font-semibold py-12 text-center">⏳ Đang tải ${item.type === 'video' ? 'clip (có thể mất vài giây lần đầu)' : 'ảnh Full HD'}...</div>`;
+      const res = await fetchTelegramMedia(item.tg_file_id);
+      if (mySeq !== getCurrentSeq()) return;
+
+      if (!res || !res.ok || (!res.data_url && !res.drive_preview)) {
+        const isVideo = item.type === 'video';
+        const admin = isAdmin();
+        const msg = isVideo
+          ? admin
+            ? (res && res.error) || 'Clip gốc vượt quá 20 MB (giới hạn tải tự động từ Telegram).'
+            : 'Clip này dung lượng lớn (> 20 MB) chưa được tối ưu bản phát Web. Vui lòng liên hệ bộ phận kỹ thuật / Admin để cập nhật.'
+          : (res && res.error) || 'Không tải được ảnh.';
+
+        stage.innerHTML = `
+          <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-5 text-center max-w-md space-y-3 shadow-2xl">
+            <div class="text-3xl">${isVideo ? '🎬' : '🖼️'}</div>
+            <div class="text-amber-300 text-xs sm:text-sm font-bold leading-relaxed">${escapeHtml(msg)}</div>
+            ${
+              isVideo && admin
+                ? `<div class="space-y-2 pt-1">
+                     <label class="block w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg cursor-pointer transition">
+                       📤 Tải clip từ máy lên Web (Cho khách xem trực tiếp)
+                       <input type="file" data-upload-web-clip="${escapeHtml(projectId)}" accept="video/*" class="hidden">
+                     </label>
+                     <button type="button" data-send-clip-tg="${escapeHtml(item.tg_file_id)}" data-send-clip-rec="${escapeHtml(projectId)}" class="w-full py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition">
+                       📲 Hoặc gửi clip gốc về Telegram của Admin
+                     </button>
+                     <div data-clip-action-status class="text-[11px] text-slate-300 min-h-[16px]"></div>
+                   </div>`
+                : ''
+            }
+          </div>`;
+
+        const upInput = stage.querySelector('[data-upload-web-clip]');
+        const stEl = stage.querySelector('[data-clip-action-status]');
+        if (upInput) {
+          upInput.addEventListener('change', e => {
+            const f = e.target.files && e.target.files[0];
+            if (f) uploadWebVideoForProject(projectId, f, stEl);
+          });
+        }
+        const sendBtn = stage.querySelector('[data-send-clip-tg]');
+        if (sendBtn) {
+          sendBtn.addEventListener('click', async () => {
+            sendBtn.disabled = true;
+            sendBtn.textContent = '⏳ Đang gửi clip về Telegram...';
+            try {
+              await gasPost({
+                api_action: 'send_clip_to_tg',
+                file_id: item.tg_file_id,
+                rec_id: projectId
+              });
+              sendBtn.textContent = '✅ Đã gửi clip về Telegram!';
+              if (stEl) stEl.textContent = 'Hãy mở Telegram của Admin để xem clip gốc.';
+            } catch (err) {
+              sendBtn.disabled = false;
+              sendBtn.textContent = '📲 Thử gửi lại về Telegram';
+              if (stEl) stEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err.message)}</span>`;
+            }
+          });
+        }
+        return;
+      }
+
+      if (res.drive_preview) {
+        stage.innerHTML = `<iframe src="${escapeHtml(res.drive_preview)}" allow="autoplay; fullscreen" allowfullscreen class="${iframeCls}"></iframe>`;
+        return;
+      }
+      if (item.type === 'video') {
+        stage.innerHTML = `<video src="${res.data_url}" controls autoplay playsinline class="${maxH} max-w-full rounded-xl shadow-2xl bg-black"></video>`;
+      } else {
+        stage.innerHTML = `<img src="${res.data_url}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+      }
+      return;
+    }
+
+    // Google Drive media (clip đã upload lên Web hoặc dự án cũ)
+    if (item.type === 'video') {
+      stage.innerHTML = `<iframe src="${escapeHtml(item.preview || item.url)}" allow="autoplay; fullscreen" allowfullscreen class="${iframeCls}"></iframe>`;
+    } else {
+      stage.innerHTML = `<img src="${escapeHtml(item.full || item.url)}" alt="${escapeHtml(item.name || '')}" class="${maxH} max-w-full rounded-xl shadow-2xl object-contain">`;
+    }
+  }
+
+  // --- Modal Chi Tiết Dự Án (Thông tin đầy đủ + Toàn bộ ảnh & clip) ---
+  let detailSeq = 0;
+  const detailState = { projectId: '', media: [], index: 0 };
+
+  function openProjectDetail(projectId, startIndex = 0) {
+    const proj = ArchiveState.projects.find(p => p.id === String(projectId));
+    if (!proj) return;
+
+    detailState.projectId = proj.id;
+    detailState.media = proj.media || [];
+    detailState.index = detailState.media.length
+      ? Math.max(0, Math.min(startIndex, detailState.media.length - 1))
+      : 0;
+
+    document.getElementById('detailProjectTitle').textContent = proj.projectName;
+    document.getElementById('detailProjectBadge').innerHTML = buildFitBadgeHtml(proj);
+    document.getElementById('detailProjectMeta').textContent = `Ngày thực hiện: ${formatDisplayDate(proj.date)} • Mã dự án #${proj.id}`;
+
+    const infoGrid = document.getElementById('detailInfoGrid');
+    const weightPack =
+      proj.bagsPerCarton && proj.bagsPerCarton !== '--'
+        ? `${escapeHtml(proj.bagWeight)} (${escapeHtml(proj.bagsPerCarton)})`
+        : escapeHtml(proj.bagWeight);
+
+    infoGrid.innerHTML = `
+      <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+        <div>
+          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Loại Túi</span>
+          <span class="text-sm font-bold text-slate-900">${escapeHtml(proj.bagType)}</span>
+        </div>
+        <div>
+          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Túi</span>
+          <span class="text-sm font-mono font-bold text-slate-900">${escapeHtml(proj.bagSize)}</span>
+        </div>
+        <div>
+          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">KL Túi &amp; SL / Thùng</span>
+          <span class="text-sm font-bold text-blue-700">${weightPack}</span>
+        </div>
+        <div>
+          <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Size Thùng Thử</span>
+          <span class="text-sm font-mono font-bold text-slate-900">${escapeHtml(proj.cartonSize)}</span>
+        </div>
+      </div>
+
+      ${
+        proj.cartonFit === 'not_fit'
+          ? `<div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+               <div class="font-bold text-rose-800">✘ Kết quả: Không vừa thùng thử</div>
+               <div class="text-rose-700">👉 <strong>Thùng đề xuất:</strong> <span class="font-mono font-bold underline">${escapeHtml(proj.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
+             </div>`
+          : `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+               <div class="font-bold text-emerald-800">✔ Kết quả: ${escapeHtml(proj.cartonEvaluation)}</div>
+             </div>`
+      }
+
+      ${
+        proj.notes
+          ? `<div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
+               <div class="text-[10px] uppercase tracking-wider text-amber-700 font-bold mb-1">Ghi chú thực tế</div>
+               <div class="text-slate-700 leading-relaxed whitespace-pre-line">${escapeHtml(proj.notes)}</div>
+             </div>`
+          : ''
+      }
+    `;
+
+    // Nút thao tác dành riêng cho Admin trong Modal Chi Tiết
+    const adminBox = document.getElementById('detailAdminActions');
+    if (adminBox) {
+      if (isAdmin()) {
+        adminBox.classList.remove('hidden');
+        adminBox.innerHTML = `
+          <button type="button" id="btnDetailEdit" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">✏️ Chỉnh sửa</button>
+          <label class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition">
+            📤 Tải thêm Clip lên Web
+            <input type="file" id="inpDetailUploadClip" accept="video/*" class="hidden">
+          </label>
+          <button type="button" id="btnDetailDelete" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition ml-auto">🗑️ Xóa</button>
+          <div id="detailUploadStatus" class="w-full text-[11px] font-semibold text-emerald-700"></div>
+        `;
+        document.getElementById('btnDetailEdit')?.addEventListener('click', () => {
+          closeProjectDetail();
+          openProjectModal(proj);
+        });
+        document.getElementById('btnDetailDelete')?.addEventListener('click', async () => {
+          closeProjectDetail();
+          await deleteProjectById(proj.id);
+        });
+        document.getElementById('inpDetailUploadClip')?.addEventListener('change', e => {
+          const f = e.target.files && e.target.files[0];
+          if (f) uploadWebVideoForProject(proj.id, f, document.getElementById('detailUploadStatus'));
+        });
+      } else {
+        adminBox.classList.add('hidden');
+        adminBox.innerHTML = '';
+      }
+    }
+
+    // Dải ảnh & clip thu nhỏ
+    const thumbsRow = document.getElementById('detailThumbsRow');
+    if (thumbsRow) {
+      if (detailState.media.length > 0) {
+        thumbsRow.innerHTML = detailState.media
+          .map((m, idx) => {
+            const activeCls = idx === detailState.index ? 'ring-2 ring-sky-400 border-sky-400' : 'border-slate-700 opacity-75 hover:opacity-100';
+            if (m.type === 'video') {
+              return `<button type="button" data-detail-thumb="${idx}" class="w-14 h-14 rounded-lg bg-slate-800 text-white text-[10px] font-bold flex-shrink-0 flex flex-col items-center justify-center border ${activeCls}"><span>▶</span><span>Clip</span></button>`;
+            }
+            return `<button type="button" data-detail-thumb="${idx}" class="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 border ${activeCls}">${renderImgTag(m, 'w-full h-full object-cover', m.name)}</button>`;
+          })
+          .join('');
+      } else {
+        thumbsRow.innerHTML = '';
+      }
+    }
+
+    document.getElementById('modalProjectDetail').classList.remove('hidden');
+    hydrateTelegramImages('#modalProjectDetail');
+    renderDetailSlide();
+  }
+
+  function renderDetailSlide() {
+    const stage = document.getElementById('detailMediaStage');
+    const counter = document.getElementById('detailMediaCounter');
+    const caption = document.getElementById('detailMediaCaption');
+    const prevBtn = document.getElementById('btnDetailPrev');
+    const nextBtn = document.getElementById('btnDetailNext');
+    const fsBtn = document.getElementById('btnDetailFullscreen');
+    const total = detailState.media.length;
+    const item = detailState.media[detailState.index] || null;
+
+    if (counter) counter.textContent = total ? `${detailState.index + 1} / ${total}` : '0 / 0';
+    if (caption) caption.textContent = item ? item.name || item.slotLabel || '' : 'Chưa có ảnh / clip';
+    if (prevBtn) prevBtn.classList.toggle('hidden', total <= 1);
+    if (nextBtn) nextBtn.classList.toggle('hidden', total <= 1);
+    if (fsBtn) fsBtn.classList.toggle('hidden', total === 0);
+
+    // Highlight thumbnail đang chọn
+    document.querySelectorAll('#detailThumbsRow [data-detail-thumb]').forEach(btn => {
+      const idx = parseInt(btn.getAttribute('data-detail-thumb') || '0', 10);
+      const isAct = idx === detailState.index;
+      btn.classList.toggle('ring-2', isAct);
+      btn.classList.toggle('ring-sky-400', isAct);
+      btn.classList.toggle('border-sky-400', isAct);
+      btn.classList.toggle('opacity-75', !isAct);
+    });
+
+    if (stage) {
+      renderMediaIntoStage(stage, item, detailState.projectId, () => ++detailSeq, () => detailSeq, false);
+    }
+  }
+
+  function closeProjectDetail() {
+    detailSeq++;
+    const stage = document.getElementById('detailMediaStage');
+    if (stage) stage.innerHTML = '';
+    document.getElementById('modalProjectDetail')?.classList.add('hidden');
+  }
+
+  // --- Lightbox Phóng To Toàn Màn Hình ---
   let lightboxSeq = 0;
   function openMediaLightbox(projectId, startIndex = 0) {
     const proj = ArchiveState.projects.find(p => p.id === String(projectId));
@@ -1093,80 +1441,14 @@
     document.getElementById('modalMediaLightbox').classList.remove('hidden');
   }
 
-  async function renderLightboxSlide() {
+  function renderLightboxSlide() {
     const stage = document.getElementById('lightboxStage');
     const counter = document.getElementById('lightboxCounter');
     const item = ArchiveState.lightboxMedia[ArchiveState.lightboxIndex];
     if (!stage || !item) return;
 
-    const mySeq = ++lightboxSeq;
     counter.textContent = `${ArchiveState.lightboxIndex + 1} / ${ArchiveState.lightboxMedia.length}`;
-
-    if (item.source === 'telegram' && item.tg_file_id) {
-      stage.innerHTML = `<div class="text-white text-sm font-semibold py-12">⏳ Đang tải ${item.type === 'video' ? 'clip' : 'ảnh Full HD'} trực tiếp từ Telegram...</div>`;
-      const res = await fetchTelegramMedia(item.tg_file_id);
-      if (mySeq !== lightboxSeq) return;
-      if (!res || !res.ok || !res.data_url) {
-        const isVideo = item.type === 'video';
-        const msg = (res && res.error) || 'Không tải được từ Telegram (có thể clip > 20 MB).';
-        stage.innerHTML = `
-          <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-6 text-center max-w-md space-y-4 shadow-2xl">
-            <div class="text-3xl">${isVideo ? '🎬' : '🖼️'}</div>
-            <div class="text-amber-300 text-sm font-bold leading-relaxed">${escapeHtml(msg)}</div>
-            ${
-              isVideo
-                ? `<div class="space-y-2.5 pt-1">
-                     <button type="button" id="btnSendClipToTg" class="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm shadow-lg transition">
-                       📲 Gửi clip gốc về Telegram để xem ngay
-                     </button>
-                     <div id="sendClipStatus" class="text-xs text-slate-300 min-h-[16px]"></div>
-                     <a href="https://t.me/test_tui_baobi_bot" target="_blank" rel="noopener" class="inline-block text-xs text-sky-300 hover:text-sky-200 underline font-semibold">
-                       Mở @test_tui_baobi_bot trên Telegram ↗
-                     </a>
-                   </div>`
-                : ''
-            }
-          </div>`;
-
-        const sendBtn = document.getElementById('btnSendClipToTg');
-        if (sendBtn) {
-          sendBtn.addEventListener('click', async () => {
-            const st = document.getElementById('sendClipStatus');
-            sendBtn.disabled = true;
-            sendBtn.textContent = '⏳ Đang gửi clip gốc về Telegram...';
-            if (st) st.textContent = '';
-            try {
-              await gasPost({
-                api_action: 'send_clip_to_tg',
-                file_id: item.tg_file_id,
-                rec_id: ArchiveState.lightboxProjectId
-              });
-              sendBtn.textContent = '✅ Đã gửi clip về Telegram!';
-              sendBtn.className = 'w-full py-2.5 px-4 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-sm shadow-lg';
-              if (st) st.textContent = 'Hãy mở Telegram (@test_tui_baobi_bot hoặc nhóm đã cài) để xem clip Full HD ngay!';
-            } catch (err) {
-              sendBtn.disabled = false;
-              sendBtn.textContent = '📲 Thử gửi lại về Telegram';
-              if (st) st.innerHTML = `<span class="text-rose-400 font-semibold">${escapeHtml(err.message)}</span>`;
-            }
-          });
-        }
-        return;
-      }
-      if (item.type === 'video') {
-        stage.innerHTML = `<video src="${res.data_url}" controls autoplay class="max-h-[75vh] max-w-full rounded-xl shadow-2xl bg-black"></video>`;
-      } else {
-        stage.innerHTML = `<img src="${res.data_url}" alt="${escapeHtml(item.name || '')}" class="max-h-[75vh] max-w-full rounded-xl shadow-2xl object-contain">`;
-      }
-      return;
-    }
-
-    // Legacy Google Drive media
-    if (item.type === 'video') {
-      stage.innerHTML = `<iframe src="${escapeHtml(item.preview || item.url)}" allow="autoplay; fullscreen" allowfullscreen class="w-[80vw] max-w-3xl h-[70vh] rounded-xl shadow-2xl bg-black border-0"></iframe>`;
-    } else {
-      stage.innerHTML = `<img src="${escapeHtml(item.full || item.url)}" alt="${escapeHtml(item.name || '')}" class="max-h-[75vh] max-w-full rounded-xl shadow-2xl object-contain">`;
-    }
+    renderMediaIntoStage(stage, item, ArchiveState.lightboxProjectId, () => ++lightboxSeq, () => lightboxSeq, true);
   }
 
   function closeLightbox() {
@@ -1178,16 +1460,27 @@
 
   // --- Khởi tạo sự kiện ---
   function bindProjectsArchiveEvents() {
+    // Chặn Người xem mở 5 tab Admin nếu vô tình gọi qua script
+    document.querySelectorAll('[data-admin-only-tab="true"]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        if (!isAdmin()) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          enforceViewerTabOnly();
+          showAuthOverlay('admin');
+        }
+      }, true);
+    });
+
     document.getElementById('btnToggleAdminLogin')?.addEventListener('click', async () => {
       if (isAdmin()) {
-        // Thoát quyền Admin về chế độ Người xem
         ArchiveState.role = 'viewer';
         ArchiveState.password = '';
         try { sessionStorage.removeItem(PWD_STORAGE_KEY); } catch (_) {}
         updateRoleUI();
         const ok = await fetchProjects(false);
         if (ok && typeof window.showToast === 'function') {
-          window.showToast('👁️ Đã chuyển về chế độ Người xem (chỉ xem).', 'info');
+          window.showToast('👁️ Đã chuyển về chế độ Người xem (chỉ xem Dự án đã thực hiện).', 'info');
         }
       } else {
         showAuthOverlay('admin');
@@ -1282,11 +1575,19 @@
         return;
       }
 
+      const detailTrigger = e.target.closest('[data-open-detail]');
+      if (detailTrigger) {
+        const pid = detailTrigger.getAttribute('data-open-detail');
+        const idx = parseInt(detailTrigger.getAttribute('data-media-idx') || '0', 10);
+        openProjectDetail(pid, idx);
+        return;
+      }
+
       const galleryBtn = e.target.closest('[data-open-gallery]');
       if (galleryBtn) {
         const pid = galleryBtn.getAttribute('data-open-gallery');
         const idx = parseInt(galleryBtn.getAttribute('data-media-idx') || '0', 10);
-        openMediaLightbox(pid, idx);
+        openProjectDetail(pid, idx);
         return;
       }
 
@@ -1316,6 +1617,34 @@
       }
     });
 
+    // Sự kiện Modal Chi Tiết Dự Án
+    document.getElementById('btnCloseProjectDetail')?.addEventListener('click', closeProjectDetail);
+    document.getElementById('modalProjectDetail')?.addEventListener('click', e => {
+      if (e.target && e.target.id === 'modalProjectDetail') closeProjectDetail();
+    });
+    document.getElementById('btnDetailPrev')?.addEventListener('click', () => {
+      if (detailState.media.length <= 1) return;
+      detailState.index = (detailState.index - 1 + detailState.media.length) % detailState.media.length;
+      renderDetailSlide();
+    });
+    document.getElementById('btnDetailNext')?.addEventListener('click', () => {
+      if (detailState.media.length <= 1) return;
+      detailState.index = (detailState.index + 1) % detailState.media.length;
+      renderDetailSlide();
+    });
+    document.getElementById('detailThumbsRow')?.addEventListener('click', e => {
+      const btn = e.target.closest('[data-detail-thumb]');
+      if (!btn) return;
+      detailState.index = parseInt(btn.getAttribute('data-detail-thumb') || '0', 10);
+      renderDetailSlide();
+    });
+    document.getElementById('btnDetailFullscreen')?.addEventListener('click', () => {
+      if (detailState.projectId && detailState.media.length) {
+        openMediaLightbox(detailState.projectId, detailState.index);
+      }
+    });
+
+    // Sự kiện Lightbox toàn màn hình
     document.getElementById('btnCloseLightbox')?.addEventListener('click', closeLightbox);
     document.getElementById('btnLightboxPrev')?.addEventListener('click', () => {
       if (ArchiveState.lightboxMedia.length === 0) return;
@@ -1327,6 +1656,16 @@
       if (ArchiveState.lightboxMedia.length === 0) return;
       ArchiveState.lightboxIndex = (ArchiveState.lightboxIndex + 1) % ArchiveState.lightboxMedia.length;
       renderLightboxSlide();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (!document.getElementById('modalMediaLightbox')?.classList.contains('hidden')) {
+          closeLightbox();
+        } else if (!document.getElementById('modalProjectDetail')?.classList.contains('hidden')) {
+          closeProjectDetail();
+        }
+      }
     });
   }
 
@@ -1340,9 +1679,10 @@
     ArchiveState.pollTimer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       const modalOpen = !document.getElementById('modalProjectForm')?.classList.contains('hidden');
+      const detailOpen = !document.getElementById('modalProjectDetail')?.classList.contains('hidden');
       const lbOpen = !document.getElementById('modalMediaLightbox')?.classList.contains('hidden');
       const isTypingSuggested = document.activeElement && document.activeElement.hasAttribute('data-suggested-input');
-      if (!modalOpen && !lbOpen && !isTypingSuggested) {
+      if (!modalOpen && !detailOpen && !lbOpen && !isTypingSuggested) {
         fetchProjects(true);
       }
     }, 10000);
