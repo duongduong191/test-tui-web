@@ -466,8 +466,8 @@
       : '';
 
     const footerHtml = footerNote
-      ? `<div class="mt-2.5 pt-2 border-t ${styles.noteBorder} text-[11px] leading-relaxed">
-           <span class="font-bold">📝 Ghi chú bổ sung:</span> ${escapeHtml(footerNote)}
+      ? `<div class="mt-2.5 pt-2 border-t ${styles.noteBorder} text-[11px] leading-relaxed whitespace-pre-line">
+           <div class="font-extrabold mb-0.5">📋 Chi tiết thay đổi &amp; Kết quả:</div>${escapeHtml(footerNote)}
          </div>`
       : '';
 
@@ -533,6 +533,33 @@
       const tsLabel = rt.added_at ? `🕒 Lúc ${rt.added_at}` : `📅 ${newDate}`;
       const retestNote = rt.changes && rt.changes.notes ? String(rt.changes.notes) : '';
 
+      const fitLabel = v => (v === 'fit' ? '✔ Vừa thùng (Đạt)' : v === 'not_fit' ? '✘ Không vừa' : '⏳ Đang đánh giá');
+      const diffLines = [];
+      if (oldBagType !== proj.bagType) diffLines.push(`• Loại túi: ${oldBagType} ➔ ${proj.bagType}`);
+      if (oldBagSize !== proj.bagSize) diffLines.push(`• Size túi: ${oldBagSize} ➔ ${proj.bagSize}`);
+      const oldWP = oldBagsPerCarton && oldBagsPerCarton !== '--' ? `${oldBagWeight} (${oldBagsPerCarton})` : oldBagWeight;
+      const newWP = proj.bagsPerCarton && proj.bagsPerCarton !== '--' ? `${proj.bagWeight} (${proj.bagsPerCarton})` : proj.bagWeight;
+      if (oldWP !== newWP) diffLines.push(`• KL / SL thùng: ${oldWP} ➔ ${newWP}`);
+      if (oldCartonSize !== proj.cartonSize) diffLines.push(`• Size thùng thử: ${oldCartonSize} ➔ ${proj.cartonSize}`);
+      if (rt.changes && rt.changes.proposed_tested) {
+        diffLines.push(`• Đã thử thùng đề xuất: ${rt.changes.proposed_tested}`);
+      }
+      const prevFitStr = rt.prev_carton_fit || (init && init.carton_fit) || '';
+      const resultSummary =
+        prevFitStr && prevFitStr !== proj.cartonFit
+          ? `Kết quả sau sửa: ${fitLabel(prevFitStr)} ➔ ${fitLabel(proj.cartonFit)}`
+          : `Kết quả sau sửa: ${fitLabel(proj.cartonFit)}`;
+
+      const summaryParts = [];
+      if (diffLines.length > 0) {
+        summaryParts.push(diffLines.join('\n'));
+      }
+      summaryParts.push(`• ${resultSummary}`);
+      if (retestNote) {
+        summaryParts.push(`• Ghi chú bổ sung: ${retestNote}`);
+      }
+      const combinedFooter = summaryParts.join('\n');
+
       const oldBox = buildSingleSpecBoxHtml({
         theme: 'red',
         title: '✘ Quy cách cũ (Trước khi thay đổi)',
@@ -547,9 +574,10 @@
         mode
       });
 
+      const isImprovedFit = proj.cartonFit === 'fit';
       const newBox = buildSingleSpecBoxHtml({
-        theme: 'green',
-        title: proj.cartonFit === 'fit' ? '✔ Quy cách mới (Đã cải thiện • Đạt)' : '🔄 Quy cách mới (Đã bổ sung)',
+        theme: isImprovedFit ? 'green' : 'amber',
+        title: isImprovedFit ? '✔ Quy cách mới (Đã cải thiện • Đạt)' : '⚠ Quy cách thử lại (Vẫn chưa vừa)',
         badgeText: tsLabel,
         bagType: proj.bagType,
         bagSize: proj.bagSize,
@@ -557,7 +585,7 @@
         bagsPerCarton: proj.bagsPerCarton,
         cartonSize: proj.cartonSize,
         changedKeys,
-        footerNote: retestNote,
+        footerNote: combinedFooter,
         mode
       });
 
@@ -983,6 +1011,49 @@
     }
   }
 
+  async function confirmProposedCarton(projectId, fitVal, btnEl) {
+    if (!isAdmin()) {
+      showAuthOverlay('admin');
+      return;
+    }
+    const proj = ArchiveState.projects.find(p => p.id === String(projectId));
+    const input = document.querySelector(`[data-suggested-input="${CSS.escape(String(projectId))}"]`);
+    const proposedSize = ((input ? input.value : '') || (proj && proj.suggestedCartonSize) || '').trim();
+    if (!proposedSize) {
+      alert('Vui lòng nhập kích thước Thùng đề xuất trước khi bấm check lần cuối!');
+      return;
+    }
+    if (btnEl) btnEl.disabled = true;
+    try {
+      await gasPost({
+        api_action: 'update',
+        id: Number(projectId),
+        updates: {
+          _apply_proposed: true,
+          carton_fit: fitVal,
+          proposed_size: proposedSize
+        }
+      });
+      await fetchProjects(false);
+      const detailOpen = !document.getElementById('modalProjectDetail')?.classList.contains('hidden');
+      if (detailOpen && String(detailState.projectId) === String(projectId)) {
+        openProjectDetail(projectId, detailState.index);
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          fitVal === 'fit'
+            ? `✅ Đã chốt ĐẠT với thùng mới (${proposedSize}) & lưu đối chiếu Cũ ➔ Mới!`
+            : `⚠ Đã ghi nhận thử thùng đề xuất (${proposedSize}) vẫn KHÔNG VỪA!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không thể xác nhận thùng đề xuất: ' + err.message);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
+    }
+  }
+
   async function toggleProjectVisibility(projectId, nextHidden, btnEl) {
     if (!isAdmin()) {
       showAuthOverlay('admin');
@@ -1220,146 +1291,83 @@
         if (firstMedia) {
           if (firstMedia.type === 'video') {
             coverHtml = `
-              <div class="relative h-48 bg-slate-900 cursor-pointer group overflow-hidden flex items-center justify-center" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
-                <div class="flex flex-col items-center gap-2 text-white">
-                  <span class="w-12 h-12 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg font-bold text-lg">▶</span>
-                  <span class="text-xs font-semibold opacity-90">Bấm để xem chi tiết &amp; phát Clip</span>
+              <div class="relative h-44 bg-slate-900 cursor-pointer group overflow-hidden flex items-center justify-center" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+                <div class="flex flex-col items-center gap-1.5 text-white">
+                  <span class="w-11 h-11 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-lg font-bold text-base">▶</span>
+                  <span class="text-[11px] font-semibold opacity-90">Bấm để xem chi tiết &amp; Clip</span>
                 </div>
               </div>`;
           } else {
             coverHtml = `
-              <div class="relative h-48 bg-slate-100 cursor-pointer group overflow-hidden" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+              <div class="relative h-44 bg-slate-100 cursor-pointer group overflow-hidden" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
                 ${renderImgTag(firstMedia, 'w-full h-full object-cover group-hover:scale-105 transition duration-300', p.projectName, true)}
               </div>`;
           }
         } else {
           coverHtml = `
-            <div class="h-32 bg-gradient-to-br from-slate-100 to-slate-200 cursor-pointer flex flex-col items-center justify-center text-slate-400 text-xs" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0">
-              <span>Bấm để xem thông tin dự án</span>
-            </div>`;
-        }
-
-        let thumbsHtml = '';
-        if (media.length > 1) {
-          thumbsHtml = `
-            <div class="flex items-center gap-1.5 px-4 pt-2.5 overflow-x-auto">
-              ${media
-                .slice(0, 6)
-                .map((m, idx) => {
-                  if (m.type === 'video') {
-                    return `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${idx}" class="relative w-11 h-11 rounded-lg bg-slate-900 text-white text-[10px] font-bold flex-shrink-0 flex items-center justify-center border border-slate-300 hover:border-blue-500">▶ Clip</button>`;
-                  }
-                  return `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${idx}" class="w-11 h-11 rounded-lg overflow-hidden flex-shrink-0 border border-slate-200 hover:border-blue-500">${renderImgTag(m, 'w-full h-full object-cover', m.name)}</button>`;
-                })
-                .join('')}
-              ${media.length > 6 ? `<button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="6" class="text-[11px] font-bold text-blue-600 hover:underline pl-1">+${media.length - 6}</button>` : ''}
+            <div class="h-44 bg-gradient-to-br from-slate-100 to-slate-200 cursor-pointer flex flex-col items-center justify-center text-slate-400 text-xs" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0">
+              <span>📷 Chưa có ảnh • Bấm xem chi tiết</span>
             </div>`;
         }
 
         const admin = isAdmin();
-        const sourceBadge = '';
+        const borderTone = p.hiddenProject
+          ? 'bg-amber-50/40 border-2 border-dashed border-amber-400 opacity-80'
+          : p.cartonFit === 'not_fit'
+            ? 'bg-white border border-rose-200 hover:border-rose-400'
+            : p.cartonFit === 'fit'
+              ? 'bg-white border border-emerald-200 hover:border-emerald-400'
+              : 'bg-white border border-slate-200 hover:border-blue-400';
 
-        const weightAndPack =
-          p.bagsPerCarton && p.bagsPerCarton !== '--'
-            ? `${escapeHtml(p.bagWeight)} <span class="text-blue-700 font-bold">(${escapeHtml(p.bagsPerCarton)})</span>`
-            : escapeHtml(p.bagWeight);
+        const cardCls = `${borderTone} rounded-2xl shadow-sm hover:shadow-md transition overflow-hidden flex flex-col`;
 
-        const adminFitToggleHtml = admin
-          ? `<div class="mt-2 flex items-center gap-1.5 text-[11px]">
-               <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="fit" class="px-2 py-0.5 rounded-lg font-bold border transition ${
-                 p.cartonFit === 'fit'
-                   ? 'bg-emerald-600 text-white border-emerald-600'
-                   : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-               }">✔ Vừa</button>
-               <button type="button" data-quick-fit="${escapeHtml(p.id)}" data-fit-val="not_fit" class="px-2 py-0.5 rounded-lg font-bold border transition ${
-                 p.cartonFit === 'not_fit'
-                   ? 'bg-rose-600 text-white border-rose-600'
-                   : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
-               }">✘ Không vừa</button>
-             </div>`
-          : '';
-
-        const notFitSuggestionBox =
-          p.cartonFit === 'not_fit'
-            ? admin
-              ? `<div class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-1.5">
-                   <div class="font-bold text-rose-800">⚠ Thùng không vừa — Nhập thùng đề xuất:</div>
-                   <div class="flex items-center gap-1.5">
-                     <input type="text" data-suggested-input="${escapeHtml(p.id)}" value="${escapeHtml(p.suggestedCartonSize || '')}" placeholder="VD: 44 x 32 x 29 cm"
-                       class="flex-1 min-w-0 bg-white border border-rose-300 rounded-lg px-2.5 py-1 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400">
-                     <button type="button" data-save-suggested="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] whitespace-nowrap transition">
-                       Lưu
-                     </button>
-                   </div>
-                 </div>`
-              : `<div class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs">
-                   <div class="font-bold text-rose-800">⚠ Thùng không vừa</div>
-                   <div class="text-rose-700 mt-0.5">👉 <strong>Thùng đề xuất:</strong> <span class="font-mono font-bold underline">${escapeHtml(p.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
-                 </div>`
-            : `<div class="mt-2 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[11px] text-emerald-800">
-                 <strong>Đánh giá thùng:</strong> ${escapeHtml(p.cartonEvaluation)}
-               </div>`;
-
-        const cardCls = p.hiddenProject
-          ? 'bg-amber-50/40 rounded-2xl border-2 border-dashed border-amber-400 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col opacity-80'
-          : 'bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col';
+        const quickSub = [p.bagType !== '--' ? p.bagType : '', p.bagSize !== '--' ? p.bagSize : '']
+          .filter(Boolean)
+          .join(' • ');
 
         return `
           <article class="${cardCls}">
             <div class="relative">
               ${coverHtml}
-              <div class="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5 pointer-events-none">
+              <div class="absolute top-2 left-2 flex flex-wrap items-center gap-1 pointer-events-none">
                 ${buildFitBadgeHtml(p)}
-                ${p.hiddenProject ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950 shadow">🙈 Đang ẩn với khách</span>` : ''}
+                ${p.latestRetest ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-600 text-white shadow">🔄 Đã bổ sung</span>` : ''}
+                ${p.hiddenProject ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950 shadow">🙈 Đang ẩn</span>` : ''}
               </div>
               ${
                 media.length > 0
                   ? `<div class="absolute bottom-2 right-2 bg-slate-900/80 text-white text-[10px] font-semibold px-2 py-0.5 rounded-md backdrop-blur-sm pointer-events-none">
-                       ${imgCount > 0 ? `📷 ${imgCount} ảnh` : ''} ${vidCount > 0 ? `🎬 ${vidCount} clip` : ''}
+                       ${imgCount > 0 ? `📷 ${imgCount}` : ''}${imgCount > 0 && vidCount > 0 ? ' • ' : ''}${vidCount > 0 ? `🎬 ${vidCount}` : ''}
                      </div>`
                   : ''
               }
             </div>
 
-            ${thumbsHtml}
-
-            <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
-              <div>
-                <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
-                  <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400 mb-1">
-                    <span class="${getRetestFieldClass(p, 'test_date', 'font-semibold text-slate-500')}">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
-                    ${
-                      p.latestRetest
-                        ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px] border border-emerald-200">🔄 Bổ sung: ${escapeHtml(p.latestRetest.added_at || formatDisplayDate(p.latestRetest.retest_date || p.date))}</span>`
-                        : sourceBadge
-                    }
-                  </div>
-                  <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug">${escapeHtml(p.projectName)}</h3>
-
-                  ${buildSpecBoxesHtml(p, 'card')}
+            <div class="p-3 flex-1 flex flex-col justify-between gap-2">
+              <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
+                <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 mb-0.5">
+                  <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
+                  ${
+                    p.latestRetest && p.latestRetest.added_at
+                      ? `<span class="text-emerald-700 font-bold truncate">🕒 ${escapeHtml(p.latestRetest.added_at)}</span>`
+                      : ''
+                  }
                 </div>
-
-                ${adminFitToggleHtml}
-                ${notFitSuggestionBox}
-
-                ${
-                  p.notes
-                    ? `<p class="mt-2 text-[11px] text-slate-500 italic line-clamp-2">📝 ${escapeHtml(p.notes)}</p>`
-                    : ''
-                }
+                <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug line-clamp-2">${escapeHtml(p.projectName)}</h3>
+                ${quickSub ? `<div class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(quickSub)}</div>` : ''}
               </div>
 
-              <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
                 <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}" class="text-blue-600 hover:text-blue-800 font-bold text-[11px] flex items-center gap-1 transition">
-                  <span>Xem chi tiết &amp; ảnh</span>
+                  <span>Xem chi tiết</span>
                   <span>→</span>
                 </button>
                 ${
                   admin
                     ? `<div class="flex items-center gap-1">
-                         <button type="button" data-toggle-hide-project="${escapeHtml(p.id)}" data-next-hidden="${p.hiddenProject ? '0' : '1'}" class="${p.hiddenProject ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'text-slate-600 hover:bg-slate-100'} font-bold px-2 py-1 rounded text-[11px] transition">${p.hiddenProject ? '🙈 Hiện' : '👁️ Ẩn'}</button>
-                         <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-1.5 py-1 rounded hover:bg-blue-50 transition">Sửa</button>
-                         <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-1.5 py-1 rounded hover:bg-rose-50 transition">Xóa</button>
+                         <button type="button" data-toggle-hide-project="${escapeHtml(p.id)}" data-next-hidden="${p.hiddenProject ? '0' : '1'}" class="${p.hiddenProject ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'text-slate-600 hover:bg-slate-100'} font-bold px-1.5 py-0.5 rounded text-[11px] transition">${p.hiddenProject ? '🙈 Hiện' : '👁️ Ẩn'}</button>
+                         <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-1.5 py-0.5 rounded hover:bg-blue-50 transition">Sửa</button>
+                         <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-1.5 py-0.5 rounded hover:bg-rose-50 transition">Xóa</button>
                        </div>`
                     : `<span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>`
                 }
@@ -1399,14 +1407,34 @@
         let suggestedCellHtml = `<span class="text-slate-400 text-[11px]">—</span>`;
         if (p.cartonFit === 'not_fit') {
           suggestedCellHtml = admin
-            ? `<div class="flex items-center gap-1 min-w-[190px]">
-                 <input type="text" data-suggested-input="${escapeHtml(p.id)}" value="${escapeHtml(p.suggestedCartonSize || '')}" placeholder="Nhập thùng đề xuất..."
-                   class="w-full bg-rose-50/70 border border-rose-300 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400">
-                 <button type="button" data-save-suggested="${escapeHtml(p.id)}" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] whitespace-nowrap transition">
-                   Lưu
-                 </button>
+            ? `<div class="space-y-1.5 min-w-[215px]">
+                 <div class="flex items-center gap-1">
+                   <input type="text" data-suggested-input="${escapeHtml(p.id)}" value="${escapeHtml(p.suggestedCartonSize || '')}" placeholder="Nhập thùng đề xuất..."
+                     class="w-full bg-rose-50/70 border border-rose-300 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-400">
+                   <button type="button" data-save-suggested="${escapeHtml(p.id)}" class="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] whitespace-nowrap transition">
+                     Lưu
+                   </button>
+                 </div>
+                 ${
+                   p.suggestedCartonSize
+                     ? `<div class="flex items-center gap-1 text-[10px]">
+                          <span class="text-slate-500 font-semibold whitespace-nowrap">Check cuối:</span>
+                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="fit" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold whitespace-nowrap transition" title="Áp dụng thùng đề xuất này & chốt Đạt">✔ Vừa (Chốt)</button>
+                          <button type="button" data-confirm-proposed="${escapeHtml(p.id)}" data-proposed-fit="not_fit" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold whitespace-nowrap transition" title="Ghi nhận đã thử thùng đề xuất nhưng vẫn không vừa">✘ Vẫn K.vừa</button>
+                        </div>`
+                     : ''
+                 }
                </div>`
             : `<span class="font-mono font-bold text-rose-700">${escapeHtml(p.suggestedCartonSize || 'Chưa đề xuất')}</span>`;
+        } else if (p.cartonFit === 'fit' && p.latestRetest) {
+          const oldCarton = getOldFieldValue(p, 'trial_carton_size');
+          const changedCarton = oldCarton && oldCarton !== p.cartonSize;
+          suggestedCellHtml = changedCarton
+            ? `<div class="text-[11px] leading-snug">
+                 <span class="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">✔ Đã đổi thùng đạt</span>
+                 <div class="font-mono text-[10px] text-emerald-700 font-bold mt-0.5">${escapeHtml(p.cartonSize)}</div>
+               </div>`
+            : `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">✔ Đã cải thiện Đạt</span>`;
         }
 
         const newMediaCount = media.filter(m => m.phase === 'retest').length;
@@ -1916,9 +1944,18 @@
 
       ${
         proj.cartonFit === 'not_fit'
-          ? `<div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+          ? `<div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2">
                <div class="font-bold text-rose-800">✘ Kết quả: Không vừa thùng thử</div>
                <div class="text-rose-700">👉 <strong>Thùng đề xuất:</strong> <span class="font-mono font-bold underline">${escapeHtml(proj.suggestedCartonSize || 'Chưa cập nhật')}</span></div>
+               ${
+                 isAdmin() && proj.suggestedCartonSize
+                   ? `<div class="pt-2 border-t border-rose-200/80 flex flex-wrap items-center gap-2 text-xs">
+                        <span class="font-bold text-slate-700">Checklist lần cuối:</span>
+                        <button type="button" id="btnDetailProposedFit" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition">✔ Thùng đề xuất Vừa (Chốt Đạt)</button>
+                        <button type="button" id="btnDetailProposedNotFit" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] transition">✘ Vẫn Không Vừa</button>
+                      </div>`
+                   : ''
+               }
              </div>`
           : `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
                <div class="font-bold text-emerald-800">✔ Kết quả: ${escapeHtml(proj.cartonEvaluation)}</div>
@@ -1934,6 +1971,13 @@
           : ''
       }
     `;
+
+    document.getElementById('btnDetailProposedFit')?.addEventListener('click', e => {
+      confirmProposedCarton(proj.id, 'fit', e.currentTarget);
+    });
+    document.getElementById('btnDetailProposedNotFit')?.addEventListener('click', e => {
+      confirmProposedCarton(proj.id, 'not_fit', e.currentTarget);
+    });
 
     // Nút thao tác dành riêng cho Admin trong Modal Chi Tiết
     const adminBox = document.getElementById('detailAdminActions');
@@ -2220,6 +2264,14 @@
       const saveSugBtn = e.target.closest('[data-save-suggested]');
       if (saveSugBtn) {
         quickSaveSuggestedCarton(saveSugBtn.getAttribute('data-save-suggested'), saveSugBtn);
+        return;
+      }
+
+      const confirmPropBtn = e.target.closest('[data-confirm-proposed]');
+      if (confirmPropBtn) {
+        const pid = confirmPropBtn.getAttribute('data-confirm-proposed');
+        const fitVal = confirmPropBtn.getAttribute('data-proposed-fit') || 'fit';
+        confirmProposedCarton(pid, fitVal, confirmPropBtn);
         return;
       }
 
