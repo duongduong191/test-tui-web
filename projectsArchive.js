@@ -391,7 +391,11 @@
     return p;
   }
 
-  // --- Tải song song theo lô 6 ảnh / 1 lần gọi (nhanh gấp 5–8 lần) ---
+  function sleepMs(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  // --- Tải theo lô 4 ảnh / 1 lần gọi (tuần tự để tránh Google Apps Script chặn giới hạn đồng thời) ---
   async function fetchTelegramMediaBatch(fileIds) {
     if (!fileIds || !fileIds.length) return {};
     try {
@@ -410,14 +414,12 @@
       });
       return out;
     } catch (_) {
-      // Fallback nếu Apps Script chưa lên bản v8
+      // Fallback tuần tự từng ảnh (không bắn dồn cùng lúc gây nghẽn GAS)
       const out = {};
-      await Promise.all(
-        fileIds.map(async fid => {
-          const res = await fetchTelegramMedia(fid);
-          if (res && res.ok) out[fid] = res;
-        })
-      );
+      for (const fid of fileIds) {
+        const res = await fetchTelegramMedia(fid);
+        if (res && res.ok) out[fid] = res;
+      }
       return out;
     }
   }
@@ -455,7 +457,7 @@
       });
     };
 
-    // 1. Nạp ngay từ RAM & Browser Cache (hiển thị tức thì trong ~20ms khi F5 hoặc quay lại!)
+    // 1. Nạp ngay từ RAM & Browser Cache (hiển thị tức thì ~20ms khi F5 hoặc mở lại!)
     const orderedIds = [...coverIds, ...thumbIds.filter(id => !coverIds.includes(id))];
     const missingIds = [];
     await Promise.all(
@@ -476,29 +478,42 @@
 
     if (seq !== hydrateRunSeq || !missingIds.length) return;
 
-    // 2. Giữ thứ tự ưu tiên: ảnh bìa tải trước, ảnh nhỏ tải sau theo lô 6 ảnh/request
+    // 2. Giữ thứ tự ưu tiên: ảnh bìa tải trước, ảnh nhỏ tải sau — mỗi lô 4 ảnh, chạy TUẦN TỰ (0 nghẽn GAS)
     const sortedMissing = [
       ...coverIds.filter(id => missingIds.includes(id)),
       ...thumbIds.filter(id => missingIds.includes(id) && !coverIds.includes(id))
     ];
-    const batches = [];
-    for (let i = 0; i < sortedMissing.length; i += 6) {
-      batches.push(sortedMissing.slice(i, i + 6));
+    const failedIds = [];
+
+    for (let i = 0; i < sortedMissing.length; i += 4) {
+      if (seq !== hydrateRunSeq) return;
+      const batch = sortedMissing.slice(i, i + 4);
+      const map = await fetchTelegramMediaBatch(batch);
+      if (seq !== hydrateRunSeq) return;
+      batch.forEach(fid => {
+        if (map[fid]) applyEntry(fid, map[fid]);
+        else failedIds.push(fid);
+      });
     }
 
-    // Chạy tối đa 2 lô song song (12 ảnh cùng lúc) để nhanh mượt tối đa
-    let cursor = 0;
-    const workers = [0, 1].map(async () => {
-      while (cursor < batches.length && seq === hydrateRunSeq) {
-        const batch = batches[cursor++];
-        const map = await fetchTelegramMediaBatch(batch);
+    // 3. Tự động thử lại những ảnh bị hụt (tối đa 2 lượt, nghỉ 600ms) để đảm bảo 100% ảnh đều hiện
+    let retryQueue = failedIds;
+    for (let attempt = 0; attempt < 2 && retryQueue.length > 0; attempt++) {
+      await sleepMs(600);
+      if (seq !== hydrateRunSeq) return;
+      const stillFailed = [];
+      for (const fid of retryQueue) {
         if (seq !== hydrateRunSeq) return;
-        batch.forEach(fid => {
-          if (map[fid]) applyEntry(fid, map[fid]);
-        });
+        const res = await fetchTelegramMedia(fid);
+        if (seq !== hydrateRunSeq) return;
+        if (res && res.ok && (res.blob_url || res.data_url)) {
+          applyEntry(fid, res);
+        } else {
+          stillFailed.push(fid);
+        }
       }
-    });
-    await Promise.all(workers);
+      retryQueue = stillFailed;
+    }
   }
 
   // --- Cập nhật giao diện theo Phân quyền (Người xem: chỉ tab Dự Án • Admin: đủ 6 tab) ---
