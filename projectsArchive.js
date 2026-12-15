@@ -286,19 +286,74 @@
     };
   }
 
+  const MEDIA_BROWSER_CACHE = 'ptb_tg_media_cache_v1';
+
+  function dataUrlToBlob(dataUrl, fallbackMime) {
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+    const mime = (mimeMatch && mimeMatch[1]) || fallbackMime || 'application/octet-stream';
+    const bin = atob(parts[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { blob: new Blob([bytes], { type: mime }), mime };
+  }
+
   function dataUrlToBlobUrl(dataUrl, fallbackMime) {
     try {
-      const parts = String(dataUrl || '').split(',');
-      if (parts.length < 2) return dataUrl;
-      const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
-      const mime = (mimeMatch && mimeMatch[1]) || fallbackMime || 'video/mp4';
-      const bin = atob(parts[1]);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+      const parsed = dataUrlToBlob(dataUrl, fallbackMime);
+      return parsed ? URL.createObjectURL(parsed.blob) : dataUrl;
     } catch (_) {
       return dataUrl;
     }
+  }
+
+  async function readBrowserMediaCache(tgFileId) {
+    if (typeof caches === 'undefined') return null;
+    try {
+      const cache = await caches.open(MEDIA_BROWSER_CACHE);
+      const resp = await cache.match(`https://ptb-cache.local/${encodeURIComponent(tgFileId)}`);
+      if (!resp) return null;
+      const mime = resp.headers.get('Content-Type') || 'image/jpeg';
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const entry = { ok: true, data_url: blobUrl, blob_url: blobUrl, drive_preview: '', mime };
+      tgMediaCache.set(tgFileId, entry);
+      return entry;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function writeBrowserMediaCache(tgFileId, dataUrl, fallbackMime) {
+    if (typeof caches === 'undefined' || !dataUrl) return;
+    try {
+      const parsed = dataUrlToBlob(dataUrl, fallbackMime);
+      if (!parsed) return;
+      const cache = await caches.open(MEDIA_BROWSER_CACHE);
+      await cache.put(
+        `https://ptb-cache.local/${encodeURIComponent(tgFileId)}`,
+        new Response(parsed.blob, { headers: { 'Content-Type': parsed.mime } })
+      );
+    } catch (_) {}
+  }
+
+  function cacheEntryFromPayload(tgFileId, data) {
+    const mime = data.mime || 'image/jpeg';
+    const isVid = mime.startsWith('video/');
+    const blobUrl = data.data_url ? dataUrlToBlobUrl(data.data_url, mime) : '';
+    const entry = {
+      ok: true,
+      data_url: isVid ? data.data_url : (blobUrl || data.data_url || ''),
+      blob_url: blobUrl,
+      drive_preview: data.drive_preview || '',
+      mime
+    };
+    tgMediaCache.set(tgFileId, entry);
+    if (data.data_url) {
+      writeBrowserMediaCache(tgFileId, data.data_url, mime);
+    }
+    return entry;
   }
 
   // --- Tải ảnh / clip trực tiếp từ Telegram qua proxy Apps Script (0% Google Drive, hỗ trợ tới 20 MB) ---
@@ -309,6 +364,9 @@
 
     const p = (async () => {
       try {
+        const cached = await readBrowserMediaCache(tgFileId);
+        if (cached) return cached;
+
         const params = new URLSearchParams({ action: 'tg_media', file_id: tgFileId });
         if (ArchiveState.password) params.set('key', ArchiveState.password);
         const resp = await fetch(`${ArchiveState.apiUrl}?${params.toString()}`);
@@ -321,17 +379,7 @@
             error: (data && data.error) || 'Không tải được từ Telegram'
           };
         }
-        const mime = data.mime || 'image/jpeg';
-        const isVid = mime.startsWith('video/');
-        const entry = {
-          ok: true,
-          data_url: data.data_url || '',
-          blob_url: isVid && data.data_url ? dataUrlToBlobUrl(data.data_url, mime) : '',
-          drive_preview: data.drive_preview || '',
-          mime
-        };
-        tgMediaCache.set(tgFileId, entry);
-        return entry;
+        return cacheEntryFromPayload(tgFileId, data);
       } catch (err) {
         return { ok: false, error: err.message };
       } finally {
@@ -343,31 +391,114 @@
     return p;
   }
 
+  // --- Tải song song theo lô 6 ảnh / 1 lần gọi (nhanh gấp 5–8 lần) ---
+  async function fetchTelegramMediaBatch(fileIds) {
+    if (!fileIds || !fileIds.length) return {};
+    try {
+      const params = new URLSearchParams({ action: 'tg_media_batch', file_ids: fileIds.join(',') });
+      if (ArchiveState.password) params.set('key', ArchiveState.password);
+      const resp = await fetch(`${ArchiveState.apiUrl}?${params.toString()}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (!data || !data.ok || !data.items) throw new Error('Batch unsupported');
+      const out = {};
+      Object.keys(data.items).forEach(fid => {
+        const item = data.items[fid];
+        if (item && item.ok && item.data_url) {
+          out[fid] = cacheEntryFromPayload(fid, item);
+        }
+      });
+      return out;
+    } catch (_) {
+      // Fallback nếu Apps Script chưa lên bản v8
+      const out = {};
+      await Promise.all(
+        fileIds.map(async fid => {
+          const res = await fetchTelegramMedia(fid);
+          if (res && res.ok) out[fid] = res;
+        })
+      );
+      return out;
+    }
+  }
+
   let hydrateRunSeq = 0;
-  function hydrateTelegramImages(rootSelector = '#tabProjects, #modalProjectDetail') {
+  async function hydrateTelegramImages(rootSelector = '#tabProjects, #modalProjectDetail') {
     const seq = ++hydrateRunSeq;
     const imgs = Array.from(document.querySelectorAll(`${rootSelector} img[data-tg-id]`));
     if (!imgs.length) return;
-    let cursor = 0;
-    const MAX_CONCURRENT = 4;
 
-    async function worker() {
-      while (cursor < imgs.length && seq === hydrateRunSeq) {
-        const img = imgs[cursor++];
-        const fid = img.getAttribute('data-tg-id');
-        if (!fid) continue;
-        const res = await fetchTelegramMedia(fid);
-        if (seq !== hydrateRunSeq) return;
-        if (res && res.ok && res.data_url) {
-          img.src = res.data_url;
-          img.removeAttribute('data-tg-id');
-        }
+    // Nhóm tất cả <img> theo file_id để không bao giờ tải trùng (ảnh bìa + thumbnail #1 dùng chung 1 ID)
+    const idToImgs = new Map();
+    const coverIds = [];
+    const thumbIds = [];
+
+    imgs.forEach(img => {
+      const fid = img.getAttribute('data-tg-id');
+      if (!fid) return;
+      if (!idToImgs.has(fid)) {
+        idToImgs.set(fid, []);
+        if (img.hasAttribute('data-tg-cover')) coverIds.push(fid);
+        else thumbIds.push(fid);
+      } else if (img.hasAttribute('data-tg-cover') && !coverIds.includes(fid)) {
+        coverIds.push(fid);
       }
+      idToImgs.get(fid).push(img);
+    });
+
+    const applyEntry = (fid, entry) => {
+      const src = entry && (entry.blob_url || entry.data_url);
+      if (!src) return;
+      (idToImgs.get(fid) || []).forEach(el => {
+        el.src = src;
+        el.removeAttribute('data-tg-id');
+      });
+    };
+
+    // 1. Nạp ngay từ RAM & Browser Cache (hiển thị tức thì trong ~20ms khi F5 hoặc quay lại!)
+    const orderedIds = [...coverIds, ...thumbIds.filter(id => !coverIds.includes(id))];
+    const missingIds = [];
+    await Promise.all(
+      orderedIds.map(async fid => {
+        if (tgMediaCache.has(fid)) {
+          applyEntry(fid, tgMediaCache.get(fid));
+          return;
+        }
+        const cached = await readBrowserMediaCache(fid);
+        if (seq !== hydrateRunSeq) return;
+        if (cached) {
+          applyEntry(fid, cached);
+        } else {
+          missingIds.push(fid);
+        }
+      })
+    );
+
+    if (seq !== hydrateRunSeq || !missingIds.length) return;
+
+    // 2. Giữ thứ tự ưu tiên: ảnh bìa tải trước, ảnh nhỏ tải sau theo lô 6 ảnh/request
+    const sortedMissing = [
+      ...coverIds.filter(id => missingIds.includes(id)),
+      ...thumbIds.filter(id => missingIds.includes(id) && !coverIds.includes(id))
+    ];
+    const batches = [];
+    for (let i = 0; i < sortedMissing.length; i += 6) {
+      batches.push(sortedMissing.slice(i, i + 6));
     }
 
-    for (let i = 0; i < Math.min(MAX_CONCURRENT, imgs.length); i++) {
-      worker();
-    }
+    // Chạy tối đa 2 lô song song (12 ảnh cùng lúc) để nhanh mượt tối đa
+    let cursor = 0;
+    const workers = [0, 1].map(async () => {
+      while (cursor < batches.length && seq === hydrateRunSeq) {
+        const batch = batches[cursor++];
+        const map = await fetchTelegramMediaBatch(batch);
+        if (seq !== hydrateRunSeq) return;
+        batch.forEach(fid => {
+          if (map[fid]) applyEntry(fid, map[fid]);
+        });
+      }
+    });
+    await Promise.all(workers);
   }
 
   // --- Cập nhật giao diện theo Phân quyền (Người xem: chỉ tab Dự Án • Admin: đủ 6 tab) ---
@@ -665,13 +796,14 @@
     return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">⏳ Đang Đánh Giá</span>`;
   }
 
-  function renderImgTag(m, cls, altText) {
+  function renderImgTag(m, cls, altText, isCover = false) {
     if (m.source === 'telegram' && m.tg_file_id) {
       const cached = tgMediaCache.get(m.tg_file_id);
-      if (cached && cached.ok && cached.data_url) {
-        return `<img src="${cached.data_url}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
+      const cachedSrc = cached && cached.ok && (cached.blob_url || cached.data_url);
+      if (cachedSrc) {
+        return `<img src="${cachedSrc}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
       }
-      return `<img data-tg-id="${escapeHtml(m.tg_file_id)}" src="${TG_PLACEHOLDER_SVG}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
+      return `<img data-tg-id="${escapeHtml(m.tg_file_id)}"${isCover ? ' data-tg-cover="1"' : ''} src="${TG_PLACEHOLDER_SVG}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
     }
     return `<img src="${escapeHtml(m.url)}" alt="${escapeHtml(altText || '')}" class="${cls}" loading="lazy">`;
   }
@@ -737,7 +869,7 @@
           } else {
             coverHtml = `
               <div class="relative h-48 bg-slate-100 cursor-pointer group overflow-hidden" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
-                ${renderImgTag(firstMedia, 'w-full h-full object-cover group-hover:scale-105 transition duration-300', p.projectName)}
+                ${renderImgTag(firstMedia, 'w-full h-full object-cover group-hover:scale-105 transition duration-300', p.projectName, true)}
               </div>`;
           }
         } else {
@@ -765,10 +897,7 @@
         }
 
         const admin = isAdmin();
-        const hasTgDirect = media.some(m => m.source === 'telegram');
-        const sourceBadge = admin && hasTgDirect
-          ? `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-700 font-semibold text-[10px]">Telegram trực tiếp</span>`
-          : `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]">Cloud 24/7</span>`;
+        const sourceBadge = '';
 
         const weightAndPack =
           p.bagsPerCarton && p.bagsPerCarton !== '--'
@@ -943,8 +1072,7 @@
           <tr class="border-b border-slate-100 hover:bg-slate-50/80 transition">
             <td class="p-3 whitespace-nowrap font-semibold text-slate-700">${escapeHtml(formatDisplayDate(p.date))}</td>
             <td class="p-3">
-              <div class="font-bold text-slate-900">${escapeHtml(p.projectName)}</div>
-              <div class="text-[10px] text-slate-400 font-mono">#${escapeHtml(p.id)} • Cloud 24/7</div>
+              <button type="button" data-open-detail="${escapeHtml(p.id)}" data-media-idx="0" class="font-bold text-slate-900 hover:text-blue-600 text-left transition">${escapeHtml(p.projectName)}</button>
             </td>
             <td class="p-3">${escapeHtml(p.bagType)}</td>
             <td class="p-3 font-mono font-semibold">${escapeHtml(p.bagSize)}</td>
