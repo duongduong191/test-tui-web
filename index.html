@@ -28,6 +28,23 @@
 
   <!-- Custom Styles -->
   <link rel="stylesheet" href="style.css">
+  <style>
+    /* Tự động cân chỉnh cỡ chữ & tỉ lệ hiển thị mượt theo kích thước màn hình */
+    html {
+      font-size: clamp(13px, 0.35vw + 11.5px, 16px);
+      -webkit-text-size-adjust: 100%;
+    }
+    #projectsTableWrapper table {
+      font-size: clamp(11.5px, 0.22vw + 9.5px, 13.5px);
+    }
+    #projectsTableWrapper th {
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    #projectsTableWrapper td {
+      vertical-align: middle;
+    }
+  </style>
 
   <!-- Offline / Online Libraries -->
   <script src="three.min.js"></script>
@@ -40,7 +57,7 @@
        HEADER THANH ĐIỀU HƯỚNG
        ====================================================================== -->
   <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30 no-print">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center space-x-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-md">
           <i data-lucide="package" class="w-6 h-6 text-white"></i>
@@ -71,7 +88,7 @@
 
     <!-- TABS NAVIGATION BAR (Người xem chỉ thấy Dự Án Đã Thực Hiện; Admin thấy đủ 6 tab) -->
     <div class="border-t border-slate-800 bg-slate-900/90 backdrop-blur">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-3 overflow-x-auto">
+      <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-3 overflow-x-auto">
         <button data-tab-target="tabBag" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
           <i data-lucide="shopping-bag" class="w-4 h-4"></i>
           <span>1. Thử Kích Thước Túi</span>
@@ -104,7 +121,7 @@
   <!-- ======================================================================
        MAIN CONTENT CONTAINER
        ====================================================================== -->
-  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+  <main class="flex-1 max-w-[1520px] w-full mx-auto p-4 sm:p-6 lg:p-8">
 
     <!-- TAB 1: THỬ VÀ TÍNH TOÁN KÍCH THƯỚC TÚI -->
     <section id="tabBag" class="tab-content-panel hidden space-y-6">
@@ -1201,7 +1218,7 @@ Ghi chú: Đóng đứng hàng đẹp</pre>
       </div>
 
       <!-- Chế độ 1: Lưới Thẻ Dự Án (Cards Grid) -->
-      <div id="projectsCardsContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 hidden"></div>
+      <div id="projectsCardsContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 hidden"></div>
 
       <!-- Chế độ 2: Bảng Tổng Hợp (Table View) -->
       <div id="projectsTableWrapper" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto hidden">
@@ -1453,7 +1470,7 @@ Ghi chú: Đóng đứng hàng đẹp</pre>
        FOOTER
        ====================================================================== -->
   <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400 no-print">
-    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+    <div class="max-w-[1520px] mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
       <div>Thông Tin Thử Túi • Lưu Trữ &amp; Tra Cứu Quy Cách Đóng Thùng</div>
       <div>Đồng bộ Cloud 24/7</div>
     </div>
