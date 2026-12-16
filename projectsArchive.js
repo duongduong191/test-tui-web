@@ -2311,6 +2311,120 @@
     }
   }
 
+  async function writeBlobToDir(dirHandle, filename, blob) {
+    const fh = await dirHandle.getFileHandle(filename, { create: true });
+    const writable = await fh.createWritable();
+    await writable.write(blob);
+    await writable.close();
+  }
+
+  async function downloadWholeProjectToFolder(proj, btnEl) {
+    if (!proj) return;
+    const statusEl = document.getElementById('downloadProjectStatus');
+    const orig = btnEl ? btnEl.innerHTML : '';
+    const baseName = buildProjectExportBaseName(proj);
+    const visibleMedia = (proj.media || []).filter(m => isAdmin() || !m.hidden);
+    const hasBothPhases =
+      visibleMedia.some(m => m.phase === 'retest') && visibleMedia.some(m => m.phase !== 'retest');
+
+    // Trên Chrome / Edge máy tính: tạo đúng 1 THƯ MỤC duy nhất chứa Word + toàn bộ Ảnh + Clip (KHÔNG cần .zip!)
+    let targetDir = null;
+    if (typeof window.showDirectoryPicker === 'function') {
+      try {
+        const parentDir = await window.showDirectoryPicker({ mode: 'readwrite', startIn: 'downloads' });
+        targetDir = await parentDir.getDirectoryHandle(baseName, { create: true });
+      } catch (err) {
+        if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) {
+          return; // Người dùng bấm Hủy chọn thư mục
+        }
+        targetDir = null; // Fallback tải trực tiếp nếu trình duyệt từ chối
+      }
+    }
+
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span>⏳ Đang chuẩn bị dữ liệu...</span>';
+    }
+
+    let okMedia = 0;
+    let skipMedia = 0;
+    const embeddedForWord = [];
+
+    try {
+      let imgIdx = 0;
+      let vidIdx = 0;
+
+      for (let i = 0; i < visibleMedia.length; i++) {
+        const m = visibleMedia[i];
+        if (btnEl) btnEl.innerHTML = `<span>⏳ Đang lưu tệp ${i + 1} / ${visibleMedia.length}...</span>`;
+        if (statusEl) statusEl.textContent = `Đang tải ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${visibleMedia.length})...`;
+        try {
+          const got = await fetchMediaBlobDirect(m);
+          if (!got || !got.blob) {
+            skipMedia++;
+            continue;
+          }
+          const isVid = m.type === 'video';
+          const num = String(isVid ? ++vidIdx : ++imgIdx).padStart(2, '0');
+          const ext = extFromMime(got.mime, isVid);
+          const phasePrefix = hasBothPhases ? (m.phase === 'retest' ? 'Moi_' : 'Cu_') : '';
+          const fname = `${phasePrefix}${isVid ? 'Clip' : 'Anh'}_${num}.${ext}`;
+
+          if (!isVid) {
+            try {
+              const dataUrl = await blobToDataUrl(got.blob);
+              const phaseLabel = hasBothPhases ? (m.phase === 'retest' ? '[Quy cách mới] ' : '[Quy cách cũ] ') : '';
+              embeddedForWord.push({ caption: phaseLabel + (m.name || `Ảnh #${num}`), dataUrl });
+            } catch (_) {}
+          }
+
+          if (targetDir) {
+            await writeBlobToDir(targetDir, fname, got.blob);
+          } else {
+            triggerDirectBlobDownload(got.blob, `${baseName} - ${fname}`);
+            await sleepMs(350);
+          }
+          okMedia++;
+        } catch (_) {
+          skipMedia++;
+        }
+      }
+
+      // Tạo & lưu file Word thông tin quy cách phù hợp (kèm ảnh) vào cùng thư mục
+      if (btnEl) btnEl.innerHTML = '<span>📄 Đang lưu file Word quy cách...</span>';
+      const wordHtml = '\uFEFF' + buildProjectSpecDocHtml(proj, false, embeddedForWord);
+      const wordBlob = new Blob([wordHtml], { type: 'application/msword;charset=utf-8' });
+      const wordName = `${baseName}.doc`;
+      if (targetDir) {
+        await writeBlobToDir(targetDir, wordName, wordBlob);
+      } else {
+        triggerDirectBlobDownload(wordBlob, wordName);
+      }
+
+      if (statusEl) {
+        statusEl.textContent = targetDir
+          ? `✅ Đã lưu vào 1 thư mục "${baseName}" (File Word + ${okMedia} ảnh/clip${skipMedia ? `, bỏ qua ${skipMedia} lỗi` : ''})!`
+          : `✅ Đã tải file Word + ${okMedia} ảnh/clip về thư mục Downloads!`;
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast(
+          targetDir
+            ? `📁 Đã lưu trọn bộ vào thư mục "${baseName}"!`
+            : `📥 Đã tải trọn bộ Word + ${okMedia} ảnh/clip!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      alert('Không thể lưu dự án: ' + err.message);
+      if (statusEl) statusEl.textContent = 'Lỗi lưu dự án: ' + err.message;
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = orig;
+      }
+    }
+  }
+
   function openProjectDetail(projectId, startIndex = 0) {
     const proj = ArchiveState.projects.find(p => p.id === String(projectId));
     if (!proj) return;
@@ -2373,36 +2487,31 @@
       }
 
       <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-        <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">📥 Tải dự án trực tiếp (Không cần giải nén)</div>
+        <button type="button" id="btnDownloadProjectFolder" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 transition">
+          <span>📁 Tải trọn bộ Dự án vào 1 Thư mục (Word + ${visibleMediaCount} ảnh/clip)</span>
+        </button>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" id="btnDownloadProjectWord" class="py-2 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 transition">
-            <span>📄 Tải Word (Kèm ảnh)</span>
+          <button type="button" id="btnDownloadProjectWord" class="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1 transition">
+            <span>📄 Chỉ tải Word</span>
           </button>
-          <button type="button" id="btnDownloadProjectExcel" class="py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 transition">
-            <span>📊 Tải Excel (.xls)</span>
+          <button type="button" id="btnDownloadProjectExcel" class="py-1.5 px-2.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1 transition">
+            <span>📊 Chỉ tải Excel</span>
           </button>
         </div>
-        ${
-          visibleMediaCount > 0
-            ? `<button type="button" id="btnDownloadProjectMedia" class="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition">
-                 <span>🖼️ Tải toàn bộ Ảnh &amp; Clip gốc (${visibleMediaCount} tệp)</span>
-               </button>`
-            : ''
-        }
-        <div id="downloadProjectStatus" class="text-[10px] text-slate-400 text-center">
-          Tên file: ${escapeHtml(buildProjectExportBaseName(proj))}
+        <div id="downloadProjectStatus" class="text-[10px] text-slate-500 text-center">
+          Tên thư mục: <b>${escapeHtml(buildProjectExportBaseName(proj))}</b>
         </div>
       </div>
     `;
 
+    document.getElementById('btnDownloadProjectFolder')?.addEventListener('click', e => {
+      downloadWholeProjectToFolder(proj, e.currentTarget);
+    });
     document.getElementById('btnDownloadProjectWord')?.addEventListener('click', e => {
       downloadProjectWordWithImages(proj, e.currentTarget);
     });
     document.getElementById('btnDownloadProjectExcel')?.addEventListener('click', () => {
       downloadProjectExcelDirect(proj);
-    });
-    document.getElementById('btnDownloadProjectMedia')?.addEventListener('click', e => {
-      downloadAllMediaDirect(proj, e.currentTarget);
     });
 
     document.getElementById('btnDetailProposedFit')?.addEventListener('click', e => {
