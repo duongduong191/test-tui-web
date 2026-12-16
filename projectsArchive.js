@@ -2345,7 +2345,31 @@
     modal.classList.remove('hidden');
   }
 
-  function buildSingleFileProjectReportHtml(proj, phaseMode, embeddedMedia) {
+  let _jsZipPromise = null;
+  function ensureJsZipLoaded() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    if (_jsZipPromise) return _jsZipPromise;
+    const urls = [
+      'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+    ];
+    _jsZipPromise = new Promise((resolve, reject) => {
+      let idx = 0;
+      const tryNext = () => {
+        if (window.JSZip) return resolve(window.JSZip);
+        if (idx >= urls.length) return reject(new Error('Không tải được thư viện nén JSZip.'));
+        const s = document.createElement('script');
+        s.src = urls[idx++];
+        s.onload = () => (window.JSZip ? resolve(window.JSZip) : tryNext());
+        s.onerror = () => tryNext();
+        document.head.appendChild(s);
+      };
+      tryNext();
+    });
+    return _jsZipPromise;
+  }
+
+  function buildPhaseSpecWordDocHtml(proj, phaseMode, embeddedImages = []) {
     const isOld = phaseMode === 'initial' && Boolean(proj.latestRetest);
     const isNew = phaseMode === 'retest' && Boolean(proj.latestRetest);
     const init = proj.initialSpec || {};
@@ -2358,28 +2382,24 @@
 
     const spec = isOld
       ? {
-          titleBadge: 'QUY CÁCH CŨ (TRƯỚC KHI THAY ĐỔI)',
-          themeBg: '#fff1f2',
-          themeBorder: '#fda4af',
-          themeText: '#9f1239',
+          heading: 'THÔNG TIN QUY CÁCH CŨ (TRƯỚC KHI THAY ĐỔI)',
+          thBg: '#fff1f2',
+          thColor: '#9f1239',
           date: init.test_date ? formatDisplayDate(init.test_date) : formatDisplayDate(proj.date),
           bagType: pickOld('bag_type', proj.bagType),
           bagSize: pickOld('bag_size', proj.bagSize),
           bagWeight: pickOld('bag_weight', proj.bagWeight),
           bagsPerCarton: pickOld('bags_per_carton', proj.bagsPerCarton),
           cartonSize: pickOld('trial_carton_size', proj.cartonSize),
-          status: (init.carton_fit || rt.prev_carton_fit) === 'fit' ? '✔ Phù Hợp' : '✘ Không Phù Hợp',
+          status: (init.carton_fit || rt.prev_carton_fit) === 'fit' ? 'Phù Hợp' : 'Không Phù Hợp',
           notes: init.notes || proj.notes || '--'
         }
       : {
-          titleBadge: isNew
-            ? `QUY CÁCH MỚI (ĐÃ BỔ SUNG ${rt.added_at || formatDisplayDate(rt.retest_date || proj.date)})`
-            : proj.cartonFit === 'fit'
-              ? 'QUY CÁCH PHÙ HỢP'
-              : 'QUY CÁCH KHÔNG PHÙ HỢP',
-          themeBg: proj.cartonFit === 'fit' ? '#ecfdf5' : '#fff1f2',
-          themeBorder: proj.cartonFit === 'fit' ? '#6ee7b7' : '#fda4af',
-          themeText: proj.cartonFit === 'fit' ? '#065f46' : '#9f1239',
+          heading: isNew
+            ? `THÔNG TIN QUY CÁCH MỚI (ĐÃ BỔ SUNG ${rt.added_at || formatDisplayDate(rt.retest_date || proj.date)})`
+            : 'THÔNG TIN QUY CÁCH THỬ TÚI & ĐÓNG THÙNG',
+          thBg: proj.cartonFit === 'fit' ? '#ecfdf5' : '#fff1f2',
+          thColor: proj.cartonFit === 'fit' ? '#065f46' : '#9f1239',
           date: isNew
             ? (rt.added_at || formatDisplayDate(rt.retest_date || proj.date))
             : formatDisplayDate(proj.date),
@@ -2388,120 +2408,46 @@
           bagWeight: proj.bagWeight,
           bagsPerCarton: proj.bagsPerCarton,
           cartonSize: proj.cartonSize,
-          status: proj.cartonFit === 'fit' ? '✔ Phù Hợp' : proj.cartonFit === 'not_fit' ? '✘ Không Phù Hợp' : '⏳ Đang Đánh Giá',
+          status: proj.cartonFit === 'fit' ? 'Phù Hợp' : proj.cartonFit === 'not_fit' ? 'Không Phù Hợp' : 'Đang Đánh Giá',
           notes: proj.notes || '--'
         };
 
-    const photos = embeddedMedia.filter(m => m.type === 'image');
-    const videos = embeddedMedia.filter(m => m.type === 'video');
-
-    const photosHtml = photos.length
-      ? `<section class="card">
-           <h3>📷 Hình ảnh thực tế (${photos.length} ảnh)</h3>
-           <div class="gallery">
-             ${photos
-               .map(
-                 (im, i) => `
-               <figure class="photo-item">
-                 <img src="${im.dataUrl}" alt="${escapeHtml(im.caption)}" onclick="openZoom(this.src)" style="${im.rotation ? `transform:rotate(${im.rotation}deg)` : ''}" />
-                 <figcaption>${i + 1}. ${escapeHtml(im.caption)}</figcaption>
-               </figure>`
-               )
-               .join('')}
-           </div>
-         </section>`
+    const imagesSectionHtml = embeddedImages.length
+      ? `<h3 style="color:#0f172a;margin-top:18px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;">HÌNH ẢNH THỰC TẾ (${embeddedImages.length} ảnh)</h3>
+         ${embeddedImages
+           .map(
+             (im, i) => `
+           <div style="margin:12px 0;page-break-inside:avoid;">
+             <div style="font-size:12px;font-weight:bold;color:#334155;margin-bottom:4px;">${i + 1}. ${escapeHtml(im.caption)}</div>
+             <img src="${im.dataUrl}" width="480" style="max-width:480px;height:auto;border:1px solid #cbd5e1;" />
+           </div>`
+           )
+           .join('')}`
       : '';
 
-    const videosHtml = videos.length
-      ? `<section class="card">
-           <h3>🎬 Clip thực tế (${videos.length} clip)</h3>
-           <div class="videos">
-             ${videos
-               .map(
-                 (v, i) => `
-               <div class="video-item">
-                 <div class="vid-cap">${i + 1}. ${escapeHtml(v.caption)}</div>
-                 <video src="${v.dataUrl}" controls playsinline style="${v.rotation ? `transform:rotate(${v.rotation}deg)` : ''}"></video>
-               </div>`
-               )
-               .join('')}
-           </div>
-         </section>`
-      : '';
-
-    return `<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${escapeHtml(proj.projectName)} — ${escapeHtml(spec.titleBadge)}</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
-  .wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-  .header { background: #0f172a; color: #fff; padding: 18px 22px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-  .header h1 { margin: 0; font-size: 20px; }
-  .header .sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
-  .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ${spec.themeBg}; color: ${spec.themeText}; border: 1px solid ${spec.themeBorder}; }
-  .btn-print { border: none; background: #2563eb; color: #fff; font-weight: 700; font-size: 12px; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
-  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; }
-  .card h3 { margin: 0 0 12px; font-size: 15px; color: #0f172a; }
-  .spec-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-  .spec-table th, .spec-table td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: left; }
-  .spec-table th { width: 30%; background: ${spec.themeBg}; color: ${spec.themeText}; font-weight: 700; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-  .photo-item { margin: 0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #0f172a; }
-  .photo-item img { width: 100%; height: 240px; object-fit: contain; display: block; cursor: zoom-in; background: #0b1120; }
-  .photo-item figcaption { padding: 7px 10px; font-size: 12px; color: #e2e8f0; background: #1e293b; }
-  .videos { display: flex; flex-direction: column; gap: 14px; }
-  .video-item { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #0b1120; padding: 10px; }
-  .vid-cap { font-size: 12.5px; font-weight: 700; color: #e2e8f0; margin-bottom: 8px; }
-  .video-item video { width: 100%; max-height: 520px; border-radius: 8px; background: #000; }
-  #zoomOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; cursor: zoom-out; }
-  #zoomOverlay img { max-width: 95vw; max-height: 92vh; border-radius: 10px; }
-  @media print { .btn-print, .videos { display: none !important; } body { background: #fff; padding: 0; } }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <div>
-      <h1>${escapeHtml(proj.projectName)}</h1>
-      <div class="sub">Ngày: ${escapeHtml(spec.date)} • ${escapeHtml(spec.bagWeight)} (${escapeHtml(spec.bagsPerCarton)})</div>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <span class="badge">${escapeHtml(spec.titleBadge)}</span>
-      <button class="btn-print" onclick="window.print()">🖨️ In / Lưu PDF</button>
-    </div>
-  </div>
-
-  <section class="card">
-    <h3>📋 Thông tin quy cách thử túi &amp; thùng</h3>
-    <table class="spec-table">
-      <tr><th>Tên dự án</th><td><b>${escapeHtml(proj.projectName)}</b></td></tr>
-      <tr><th>Ngày thực hiện</th><td>${escapeHtml(spec.date)}</td></tr>
-      <tr><th>Loại túi</th><td>${escapeHtml(spec.bagType)}</td></tr>
-      <tr><th>Size túi</th><td><b>${escapeHtml(spec.bagSize)}</b></td></tr>
-      <tr><th>Khối lượng túi</th><td><b>${escapeHtml(spec.bagWeight)}</b></td></tr>
-      <tr><th>Số lượng túi / thùng</th><td><b>${escapeHtml(spec.bagsPerCarton)}</b></td></tr>
-      <tr><th>Size thùng</th><td><b>${escapeHtml(spec.cartonSize)}</b></td></tr>
-      <tr><th>Đánh giá kết quả</th><td style="font-weight:700;color:${spec.themeText};">${escapeHtml(spec.status)}</td></tr>
-      <tr><th>Ghi chú thực tế</th><td style="white-space:pre-line;">${escapeHtml(spec.notes)}</td></tr>
-    </table>
-  </section>
-
-  ${photosHtml}
-  ${videosHtml}
-</div>
-<div id="zoomOverlay" onclick="this.style.display='none'"><img id="zoomImg" src="" /></div>
-<script>
-function openZoom(src) {
-  document.getElementById('zoomImg').src = src;
-  document.getElementById('zoomOverlay').style.display = 'flex';
-}
-</script>
-</body>
-</html>`;
+    return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><title>${escapeHtml(proj.projectName)}</title>
+      <style>
+        body { font-family: Arial, sans-serif; font-size: 13px; color: #0f172a; }
+        h2 { color: ${spec.thColor}; margin-bottom: 6px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+        th, td { border: 1px solid #94a3b8; padding: 8px 10px; text-align: left; vertical-align: top; }
+        th { background: ${spec.thBg}; color: ${spec.thColor}; font-weight: bold; width: 32%; }
+      </style></head><body>
+      <h2>${escapeHtml(spec.heading)}</h2>
+      <table>
+        <tr><th>Tên dự án</th><td><b>${escapeHtml(proj.projectName)}</b></td></tr>
+        <tr><th>Ngày thực hiện</th><td>${escapeHtml(spec.date)}</td></tr>
+        <tr><th>Loại túi</th><td>${escapeHtml(spec.bagType)}</td></tr>
+        <tr><th>Size túi</th><td><b>${escapeHtml(spec.bagSize)}</b></td></tr>
+        <tr><th>Khối lượng túi</th><td><b>${escapeHtml(spec.bagWeight)}</b></td></tr>
+        <tr><th>Số lượng túi / thùng</th><td><b>${escapeHtml(spec.bagsPerCarton)}</b></td></tr>
+        <tr><th>Size thùng</th><td><b>${escapeHtml(spec.cartonSize)}</b></td></tr>
+        <tr><th>Đánh giá kết quả</th><td style="font-weight:bold;color:${spec.thColor};">${escapeHtml(spec.status)}</td></tr>
+        <tr><th>Ghi chú thực tế</th><td style="white-space:pre-line;">${escapeHtml(spec.notes)}</td></tr>
+      </table>
+      ${imagesSectionHtml}
+    </body></html>`;
   }
 
   async function executeSingleFileProjectDownload(proj, phaseMode, btnEl) {
@@ -2520,7 +2466,7 @@ function openZoom(src) {
     if (pVal && pVal !== '--') baseParts.push(pVal);
     if (isOld) baseParts.push('Quy cách cũ');
     else if (isNew) baseParts.push('Quy cách mới');
-    const finalFileName = `${sanitizeExportFileName(baseParts.join(' - ')) || 'Du_an_thu_tui'}.html`;
+    const zipFileName = `${sanitizeExportFileName(baseParts.join(' - ')) || 'Du_an_thu_tui'}.zip`;
 
     const allVisible = (proj.media || []).filter(m => isAdmin() || !m.hidden);
     const targetMedia = isOld
@@ -2531,49 +2477,70 @@ function openZoom(src) {
 
     if (btnEl) {
       btnEl.disabled = true;
-      btnEl.innerHTML = '<span>⏳ Đang gộp file...</span>';
+      btnEl.innerHTML = '<span>⏳ Đang chuẩn bị đóng gói...</span>';
     }
 
-    const embedded = [];
+    let okMedia = 0;
     let skipCnt = 0;
+    const embeddedForWord = [];
 
     try {
+      const JSZipLib = await ensureJsZipLoaded();
+      const zip = new JSZipLib();
+
+      let imgIdx = 0;
+      let vidIdx = 0;
+
       for (let i = 0; i < targetMedia.length; i++) {
         const m = targetMedia[i];
-        if (btnEl) btnEl.innerHTML = `<span>⏳ Gộp tệp ${i + 1}/${targetMedia.length}...</span>`;
-        if (statusEl) statusEl.textContent = `Đang nhúng ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${targetMedia.length}) vào 1 file tổng...`;
+        if (btnEl) btnEl.innerHTML = `<span>⏳ Đang tải tệp ${i + 1}/${targetMedia.length}...</span>`;
+        if (statusEl) statusEl.textContent = `Đang đóng gói ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${targetMedia.length})...`;
         try {
           const got = await fetchMediaBlobDirect(m);
-          if (!got || !got.blob) {
+          if (!got || !got.blob || !got.blob.size) {
             skipCnt++;
             continue;
           }
-          const dataUrl = await blobToDataUrl(got.blob);
-          embedded.push({
-            type: m.type,
-            caption: m.name || (m.type === 'video' ? `Clip #${i + 1}` : `Ảnh #${i + 1}`),
-            rotation: Number(m.rotation || 0),
-            dataUrl
-          });
+          const isVid = m.type === 'video';
+          const num = String(isVid ? ++vidIdx : ++imgIdx).padStart(2, '0');
+          const ext = extFromMime(got.mime, isVid);
+          const entryName = `${isVid ? 'Clip' : 'Anh'}_${num}.${ext}`;
+          const arrayBuf = await got.blob.arrayBuffer();
+          zip.file(entryName, arrayBuf, { binary: true, compression: 'STORE' });
+
+          if (!isVid) {
+            try {
+              const dataUrl = await blobToDataUrl(got.blob);
+              embeddedForWord.push({ caption: m.name || `Ảnh #${num}`, dataUrl });
+            } catch (_) {}
+          }
+          okMedia++;
         } catch (_) {
           skipCnt++;
         }
       }
 
-      if (btnEl) btnEl.innerHTML = '<span>💾 Đang xuất 1 file tổng...</span>';
-      const htmlStr = buildSingleFileProjectReportHtml(proj, phaseMode, embedded);
-      const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
-      triggerDirectBlobDownload(blob, finalFileName);
+      if (btnEl) btnEl.innerHTML = '<span>📄 Đang tạo file Word &amp; nén...</span>';
+      const wordDocName = isOld
+        ? 'Thong_tin_quy_cach_cu.doc'
+        : isNew
+          ? 'Thong_tin_quy_cach_moi.doc'
+          : 'Thong_tin_quy_cach.doc';
+      const wordHtml = '\uFEFF' + buildPhaseSpecWordDocHtml(proj, phaseMode, embeddedForWord);
+      zip.file(wordDocName, wordHtml);
+
+      const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+      triggerDirectBlobDownload(zipBlob, zipFileName);
 
       if (statusEl) {
-        statusEl.textContent = `✅ Đã tải 1 file tổng "${finalFileName}" (${embedded.length} ảnh/clip${skipCnt ? `, bỏ qua ${skipCnt} lỗi` : ''})!`;
+        statusEl.textContent = `✅ Đã tải "${zipFileName}" (File Word + ${okMedia} ảnh/clip${skipCnt ? `, bỏ qua ${skipCnt} lỗi` : ''})!`;
       }
       if (typeof window.showToast === 'function') {
-        window.showToast(`📥 Đã tải 1 file tổng "${finalFileName}" về Downloads!`, 'success');
+        window.showToast(`📦 Đã tải gói "${zipFileName}" về Downloads!`, 'success');
       }
     } catch (err) {
-      alert('Không thể tạo file tổng: ' + err.message);
-      if (statusEl) statusEl.textContent = 'Lỗi tạo file: ' + err.message;
+      alert('Không thể đóng gói dự án: ' + err.message);
+      if (statusEl) statusEl.textContent = 'Lỗi đóng gói: ' + err.message;
     } finally {
       if (btnEl) {
         btnEl.disabled = false;
