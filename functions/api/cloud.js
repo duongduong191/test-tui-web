@@ -513,18 +513,21 @@ async function applyRetest(db, recId, rtDraft, newFit) {
     updatedFields.push('test_date');
   }
 
+  const normCmp = (s) => String(s || '').toLowerCase().replace(/\s+/g, '').trim();
   ['bag_type', 'bag_size', 'bag_weight', 'bags_per_carton', 'trial_carton_size', 'required_carton_size', 'notes'].forEach((k) => {
     const v = String(rtDraft[k] || '').trim();
-    if (v) {
-      entry.old_values[k] = obj[k] || '';
-      if (k === 'notes' && obj.notes && !obj.notes.includes(v)) {
-        obj.notes = `${obj.notes}\n[Bổ sung ${retestDate}] ${v}`;
-      } else {
-        obj[k] = v;
-      }
-      updatedFields.push(k);
-      entry.changes[k] = v;
+    if (!v) return;
+    const prevVal = String(obj[k] || '').trim();
+    // Nếu thông số cũ không thay đổi → giữ nguyên, không ghi đè và không đánh dấu thay đổi
+    if (prevVal && normCmp(v) === normCmp(prevVal)) return;
+    entry.old_values[k] = prevVal;
+    if (k === 'notes' && obj.notes && !obj.notes.includes(v)) {
+      obj.notes = `${obj.notes}\n[Bổ sung ${retestDate}] ${v}`;
+    } else {
+      obj[k] = v;
     }
+    updatedFields.push(k);
+    entry.changes[k] = v;
   });
 
   if (newFit === 'fit') {
