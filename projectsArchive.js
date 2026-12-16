@@ -344,6 +344,13 @@
     return '';
   }
 
+  function normSpecCompare(val) {
+    return String(val || '')
+      .toLowerCase()
+      .replace(/\s+/g, '')
+      .trim();
+  }
+
   function renderOldNewFieldHtml(proj, fieldKey, currentValue, normalCls, mono = false) {
     const rt = proj && proj.latestRetest;
     const isUpdated = rt && Array.isArray(rt.updated_fields) && rt.updated_fields.includes(fieldKey);
@@ -351,11 +358,11 @@
       return `<span class="${normalCls}">${escapeHtml(currentValue)}</span>`;
     }
     const oldVal = getOldFieldValue(proj, fieldKey);
+    if (!oldVal || normSpecCompare(oldVal) === normSpecCompare(currentValue)) {
+      return `<span class="${normalCls}">${escapeHtml(currentValue)}</span>`;
+    }
     const monoCls = mono ? 'font-mono ' : '';
-    const oldHtml =
-      oldVal && oldVal !== currentValue
-        ? `<span class="block text-[10px] text-slate-400 line-through font-normal ${monoCls}">Cũ: ${escapeHtml(oldVal)}</span>`
-        : '';
+    const oldHtml = `<span class="block text-[10px] text-slate-400 line-through font-normal ${monoCls}">Cũ: ${escapeHtml(oldVal)}</span>`;
     return `${oldHtml}<span class="text-emerald-700 font-extrabold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block ${monoCls}">Mới: ${escapeHtml(currentValue)}</span>`;
   }
 
@@ -1354,10 +1361,10 @@
             <div class="p-3 flex-1 flex flex-col justify-between gap-2">
               <div class="cursor-pointer group" data-open-detail="${escapeHtml(p.id)}" data-media-idx="${firstIdx}">
                 <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 mb-0.5">
-                  <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.date))}</span>
+                  <span class="font-semibold text-slate-500">📅 ${escapeHtml(formatDisplayDate(p.initialSpec && p.initialSpec.test_date ? p.initialSpec.test_date : p.date))}</span>
                   ${
-                    p.latestRetest && p.latestRetest.added_at
-                      ? `<span class="text-emerald-700 font-bold truncate">🕒 ${escapeHtml(p.latestRetest.added_at)}</span>`
+                    p.latestRetest
+                      ? `<span class="text-emerald-700 font-bold truncate">🔄 ${escapeHtml(formatDisplayDate(p.latestRetest.retest_date || p.date))}</span>`
                       : ''
                   }
                 </div>
@@ -1472,8 +1479,7 @@
         const origDateStr = p.initialSpec && p.initialSpec.test_date ? formatDisplayDate(p.initialSpec.test_date) : formatDisplayDate(p.date);
         const dateCellHtml = p.latestRetest
           ? `<div class="text-[11px] text-slate-400">Ban đầu: ${escapeHtml(origDateStr)}</div>
-             <div class="text-[11px] font-bold text-emerald-700 mt-0.5">🔄 Bổ sung: ${escapeHtml(formatDisplayDate(p.latestRetest.retest_date || p.date))}</div>
-             ${p.latestRetest.added_at ? `<div class="text-[10px] font-mono text-emerald-600">🕒 ${escapeHtml(p.latestRetest.added_at)}</div>` : ''}`
+             <div class="text-[11px] font-bold text-emerald-700 mt-0.5">🔄 Bổ sung: ${escapeHtml(formatDisplayDate(p.latestRetest.retest_date || p.date))}</div>`
           : `<span class="font-semibold text-slate-700">${escapeHtml(formatDisplayDate(p.date))}</span>`;
 
         return `
@@ -2395,12 +2401,12 @@
         }
       : {
           heading: isNew
-            ? `THÔNG TIN QUY CÁCH MỚI (ĐÃ BỔ SUNG ${rt.added_at || formatDisplayDate(rt.retest_date || proj.date)})`
+            ? `THÔNG TIN QUY CÁCH MỚI (ĐÃ BỔ SUNG ${formatDisplayDate(rt.retest_date || proj.date)})`
             : 'THÔNG TIN QUY CÁCH THỬ TÚI & ĐÓNG THÙNG',
           thBg: proj.cartonFit === 'fit' ? '#ecfdf5' : '#fff1f2',
           thColor: proj.cartonFit === 'fit' ? '#065f46' : '#9f1239',
           date: isNew
-            ? (rt.added_at || formatDisplayDate(rt.retest_date || proj.date))
+            ? formatDisplayDate(rt.retest_date || proj.date)
             : formatDisplayDate(proj.date),
           bagType: proj.bagType,
           bagSize: proj.bagSize,
