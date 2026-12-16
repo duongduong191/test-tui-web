@@ -1,0 +1,12 @@
+{
+  "name": "thong-tin-thu-tui",
+  "version": "17.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Hệ thống Thông Tin Thử Túi & Đóng Thùng Carton (Cloudflare Pages + D1 + Telegram Bot + REST API v1 + TDD)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:watch": "node --test --watch tests/*.test.mjs",
+    "check": "node --check projectsArchive.js && node --check functions/api/cloud.js && node --check functions/api/v1/[[route]].js && npm test"
+  }
+}
