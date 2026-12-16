@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Hệ thống lưu trữ và tra cứu thông tin thử túi bao bì, kết quả đóng thùng carton, hình ảnh và video thực tế.">
   <title>Thông Tin Thử Túi</title>
+
+  <!-- Google Fonts (Vietnamese-native UI/UX Pro Max Typography) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -11,6 +17,11 @@
     tailwind.config = {
       theme: {
         extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', '"Be Vietnam Pro"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
           colors: {
             brand: {
               50: '#eff6ff',
@@ -27,7 +38,7 @@
   </script>
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=17">
   <style>
     /* Tự động cân chỉnh cỡ chữ & tỉ lệ hiển thị mượt theo kích thước màn hình */
     html {
@@ -51,19 +62,19 @@
   <script src="OrbitControls.js"></script>
   <script src="lucide.min.js"></script>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
+<body class="text-slate-800 min-h-screen flex flex-col font-sans">
 
   <!-- ======================================================================
-       HEADER THANH ĐIỀU HƯỚNG
+       HEADER THANH ĐIỀU HƯỚNG (UI/UX PRO MAX GLASS)
        ====================================================================== -->
-  <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30 no-print">
+  <header class="uipro-header text-white sticky top-0 z-30 no-print">
     <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-md">
-          <i data-lucide="package" class="w-6 h-6 text-white"></i>
+      <div class="flex items-center space-x-3.5">
+        <div class="uipro-brand-icon w-10 h-10 rounded-xl flex items-center justify-center">
+          <i data-lucide="package" class="w-5 h-5 text-white"></i>
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">
+          <h1 class="font-display text-base sm:text-lg font-extrabold tracking-tight text-white">
             Thông Tin Thử Túi
           </h1>
         </div>
@@ -71,15 +82,15 @@
 
       <!-- Quick Action Buttons (Chỉ hiện khi đăng nhập Admin) -->
       <div id="headerAdminActions" class="hidden flex items-center gap-2">
-        <button id="btnSaveCurrentSimToProjects" class="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 shadow transition" title="Lưu kết quả đang thử nghiệm vào Thư mục Dự Án Đã Thực Hiện">
+        <button id="btnSaveCurrentSimToProjects" class="uipro-btn text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1.5 shadow" title="Lưu kết quả đang thử nghiệm vào Thư mục Dự Án Đã Thực Hiện">
           <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
           <span class="hidden sm:inline">Lưu Vào Dự Án</span>
         </button>
-        <button id="btnExportJson" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition">
+        <button id="btnExportJson" class="uipro-btn text-xs bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 px-3.5 py-2 rounded-xl flex items-center gap-1.5">
           <i data-lucide="download" class="w-3.5 h-3.5"></i>
           <span class="hidden sm:inline">Lưu Cấu Hình</span>
         </button>
-        <button id="btnPrintSpec" class="text-xs bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg font-medium flex items-center gap-1.5 shadow transition">
+        <button id="btnPrintSpec" class="uipro-btn text-xs bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl font-semibold flex items-center gap-1.5 shadow">
           <i data-lucide="printer" class="w-3.5 h-3.5"></i>
           <span>In Bảng Spec</span>
         </button>
@@ -87,30 +98,30 @@
     </div>
 
     <!-- TABS NAVIGATION BAR (Người xem chỉ thấy Dự Án Đã Thực Hiện; Admin thấy đủ 6 tab) -->
-    <div class="border-t border-slate-800 bg-slate-900/90 backdrop-blur">
-      <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-3 overflow-x-auto">
-        <button data-tab-target="tabBag" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+    <div class="border-t border-slate-800/80 bg-slate-950/35">
+      <div class="uipro-tab-bar max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 flex space-x-1 sm:space-x-2 overflow-x-auto">
+        <button data-tab-target="tabBag" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap">
           <i data-lucide="shopping-bag" class="w-4 h-4"></i>
           <span>1. Thử Kích Thước Túi</span>
         </button>
-        <button data-tab-target="tabCarton" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+        <button data-tab-target="tabCarton" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap">
           <i data-lucide="box" class="w-4 h-4"></i>
           <span>2. Thử Đóng Thùng Carton</span>
         </button>
-        <button data-tab-target="tabPallet" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+        <button data-tab-target="tabPallet" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap">
           <i data-lucide="layers" class="w-4 h-4"></i>
           <span>3. Tối Ưu Xếp Pallet</span>
         </button>
-        <button data-tab-target="tabSpecSheet" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+        <button data-tab-target="tabSpecSheet" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap">
           <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
           <span>4. Bảng Spec Quy Cách</span>
         </button>
-        <button data-tab-target="tabProjects" class="py-3 px-3 sm:px-3.5 border-b-2 border-blue-500 text-blue-400 font-semibold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition">
+        <button data-tab-target="tabProjects" class="py-3 px-3 sm:px-3.5 border-b-2 border-sky-400 text-sky-300 font-semibold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap">
           <i data-lucide="folder-kanban" class="w-4 h-4 text-sky-400"></i>
           <span>Dự Án Đã Thực Hiện</span>
-          <span id="navProjectsCountBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">0</span>
+          <span id="navProjectsCountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/30 font-mono">0</span>
         </button>
-        <button data-tab-target="tabCartonManager" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-200 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap transition ml-auto">
+        <button data-tab-target="tabCartonManager" data-admin-only-tab="true" class="hidden py-3 px-3 sm:px-3.5 border-b-2 border-transparent text-slate-400 hover:text-slate-100 text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap ml-auto">
           <i data-lucide="settings" class="w-4 h-4"></i>
           <span>Quản Lý Thùng</span>
         </button>
@@ -1093,40 +1104,40 @@
 
     <!-- TAB 6: THƯ MỤC CÁC DỰ ÁN ĐÃ THỰC HIỆN (TỰ ĐỘNG ĐỒNG BỘ TELEGRAM BOT) -->
     <section id="tabProjects" class="tab-content-panel space-y-6">
-      <!-- Banner Trạng thái kết nối Bot Telegram -->
-      <div class="bg-gradient-to-r from-sky-950 via-slate-900 to-indigo-950 rounded-2xl p-5 text-white shadow-sm space-y-4">
+      <!-- Banner Trạng thái kết nối Bot Telegram (UI/UX Pro Max Hero) -->
+      <div class="uipro-hero rounded-2xl p-5 sm:p-6 text-white space-y-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <div class="flex flex-wrap items-center gap-2.5">
-              <h2 class="text-lg font-bold">Thư Mục Các Dự Án Đã Thực Hiện</h2>
-              <span id="webRoleBadge" class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-slate-800/90 border border-slate-600 text-slate-200">
+              <h2 class="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white">Thư Mục Các Dự Án Đã Thực Hiện</h2>
+              <span id="webRoleBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 backdrop-blur border border-white/20 text-slate-100">
                 👁️ Chế độ Người xem
               </span>
               <a id="botTelegramDirectLink" href="https://t.me/test_tui_baobi_bot" target="_blank" rel="noopener" class="hidden text-xs font-bold text-sky-300 hover:text-sky-200 underline">
                 Mở @test_tui_baobi_bot ↗
               </a>
             </div>
-            <p id="projectsBannerSubtitle" class="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-3xl">
+            <p id="projectsBannerSubtitle" class="text-xs sm:text-sm text-slate-300/90 mt-1.5 max-w-3xl leading-relaxed">
               Tra cứu thông tin thử túi, kết quả đóng thùng carton cùng hình ảnh và video thực tế từng dự án.
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="btnToggleAdminLogin" class="text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 px-3.5 py-2 rounded-xl font-bold shadow transition">
+            <button type="button" id="btnToggleAdminLogin" class="uipro-btn text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2.5 rounded-xl font-bold shadow">
               🔑 Đăng nhập Admin
             </button>
-            <button type="button" id="btnToggleBotGuide" class="hidden text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3.5 py-2 rounded-xl font-semibold transition">
+            <button type="button" id="btnToggleBotGuide" class="uipro-btn hidden text-xs bg-white/10 hover:bg-white/20 text-white border border-white/15 px-3.5 py-2.5 rounded-xl font-semibold backdrop-blur">
               📋 Mẫu Gửi Telegram
             </button>
-            <button type="button" id="btnSyncTelegramNow" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+            <button type="button" id="btnSyncTelegramNow" class="uipro-btn text-xs bg-sky-500 hover:bg-sky-400 text-white px-4 py-2.5 rounded-xl font-bold shadow flex items-center gap-1.5">
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
               <span>Đồng Bộ Ngay</span>
             </button>
-            <button type="button" id="btnSaveSpecToProjects" class="hidden text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+            <button type="button" id="btnSaveSpecToProjects" class="uipro-btn hidden text-xs bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2.5 rounded-xl font-bold shadow flex items-center gap-1.5">
               <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
               <span>Chốt Từ Spec Đang Thử</span>
             </button>
-            <button type="button" id="btnOpenNewProjectModal" class="hidden text-xs bg-white hover:bg-slate-100 text-slate-900 px-3.5 py-2 rounded-xl font-bold shadow transition flex items-center gap-1.5">
+            <button type="button" id="btnOpenNewProjectModal" class="uipro-btn hidden text-xs bg-white hover:bg-slate-100 text-slate-900 px-4 py-2.5 rounded-xl font-bold shadow flex items-center gap-1.5">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
               <span>Thêm Thủ Công</span>
             </button>
@@ -1134,96 +1145,113 @@
         </div>
 
         <!-- Khung hướng dẫn cú pháp gửi Bot Telegram -->
-        <div id="botGuideCollapsePanel" class="hidden bg-slate-900/90 border border-slate-700/80 rounded-xl p-4 text-xs space-y-2.5">
+        <div id="botGuideCollapsePanel" class="hidden bg-slate-950/60 backdrop-blur border border-white/15 rounded-xl p-4 text-xs space-y-2.5">
           <div class="flex items-center justify-between">
             <span class="font-bold text-sky-300">Cách gửi dự án + ảnh/clip từ điện thoại qua Telegram (@test_tui_baobi_bot):</span>
-            <button type="button" id="btnCopyTelegramTemplate" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px]">
+            <button type="button" id="btnCopyTelegramTemplate" class="uipro-btn px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-bold text-[11px]">
               Copy Mẫu Tin Nhắn
             </button>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <pre class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto leading-relaxed">Ngày: 08/12/2026
-Tên dự án: Xoài đông lạnh 20x20 xuất EU
-Loại túi: Túi Doypack Zipper
-Size túi: 180 x 260 x 40 mm
-Khối lượng: 500g (20 túi/thùng)
-Size thùng: 435 x 315 x 275 mm
-Đánh giá: Không vừa (cấn chiều cao nắp)
-Size đề xuất: 440 x 320 x 295 mm
-Ghi chú: Đóng đứng hàng đẹp</pre>
+            <pre class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 font-mono text-[11px] text-emerald-300 overflow-x-auto leading-relaxed">20261216
+Tên dự án (vd: MBG mango 20 x 20 mm)
+doypack zipper (210 x 165 + 95) ( miệng túi 210 mm )
+226 gram x 8 túi / thùng
+box 28.5 x 19.1 x 17.5 cm</pre>
             <div class="text-slate-300 space-y-1.5 leading-relaxed">
-              <p>• <strong>Gửi kèm Ảnh & Video:</strong> Chọn nhiều ảnh + clip trên Telegram rồi dán nội dung vào ô <em>Caption</em> (chú thích), Bot sẽ tự động tải toàn bộ ảnh & clip về máy và ghép vào cùng 1 thẻ dự án.</p>
-              <p>• <strong>Gửi nối tiếp:</strong> Bạn cũng có thể gửi tin nhắn chữ trước, sau đó gửi tiếp ảnh hoặc video trong vòng <strong>3 phút</strong> — hệ thống tự động gộp tất cả vào dự án vừa tạo.</p>
-              <p>• <strong>Lệnh nhanh trên Bot:</strong> Gõ <code>/mau</code> để lấy mẫu ngay trên điện thoại, hoặc <code>/danhsach</code> để xem 5 dự án gần nhất.</p>
+              <p>• <strong>Gửi kèm Ảnh &amp; Video:</strong> Chọn ảnh + clip (≤ 20 MB) trên Telegram rồi dán 5 dòng nội dung vào ô <em>Caption</em> (chú thích), Bot tự động ghép vào 1 dự án.</p>
+              <p>• <strong>Bổ sung thử lại:</strong> Dùng lệnh <code>/bosung</code> để cập nhật quy cách mới hoặc <code>/bosung_media</code> để thêm ảnh/clip sau.</p>
+              <p>• <strong>Lệnh nhanh trên Bot:</strong> Gõ <code>/menu</code> để mở bảng chọn chức năng đầy đủ.</p>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Thống kê nhanh (Bấm vào từng ô để xổ đúng danh sách tương ứng) -->
+      <!-- Thống kê nhanh (KPI Cards với Icon Medallions) -->
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <button type="button" data-stat-filter="all" class="stat-filter-card text-left bg-white p-4 rounded-2xl border-2 border-slate-900 ring-2 ring-slate-900/15 shadow-sm hover:shadow-md transition cursor-pointer">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-slate-500 font-semibold">Tổng Dự Án Đã Lưu</span>
-            <span class="text-[11px] font-semibold text-slate-400">Bấm xem tất cả ▾</span>
+        <button type="button" data-stat-filter="all" class="stat-filter-card text-left bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-900 ring-2 ring-slate-900/15 shadow-sm cursor-pointer">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="text-xs text-slate-500 font-semibold">Tổng Dự Án Đã Lưu</span>
+              <div id="statProjectsTotal" class="uipro-stat-num text-3xl font-extrabold text-slate-900 mt-1">0</div>
+              <span class="inline-block text-[11px] font-semibold text-slate-400 mt-1">Bấm xem tất cả ▾</span>
+            </div>
+            <span class="uipro-stat-icon bg-slate-100 text-slate-700 border border-slate-200">
+              <i data-lucide="layers" class="w-5 h-5"></i>
+            </span>
           </div>
-          <div id="statProjectsTotal" class="text-2xl font-black text-slate-900 mt-1">0</div>
         </button>
-        <button type="button" data-stat-filter="fit" class="stat-filter-card text-left bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm hover:border-emerald-400 hover:shadow-md transition cursor-pointer">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-emerald-600 font-semibold">Phù Hợp</span>
-            <span class="text-[11px] font-semibold text-emerald-500">Bấm để lọc ▾</span>
+
+        <button type="button" data-stat-filter="fit" class="stat-filter-card text-left bg-white p-4 sm:p-5 rounded-2xl border border-emerald-200 shadow-sm hover:border-emerald-400 cursor-pointer">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="text-xs text-emerald-700 font-semibold">Phù Hợp</span>
+              <div id="statProjectsFit" class="uipro-stat-num text-3xl font-extrabold text-emerald-600 mt-1">0</div>
+              <span class="inline-block text-[11px] font-semibold text-emerald-500 mt-1">Bấm để lọc ▾</span>
+            </div>
+            <span class="uipro-stat-icon bg-emerald-50 text-emerald-600 border border-emerald-200">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+            </span>
           </div>
-          <div id="statProjectsFit" class="text-2xl font-black text-emerald-600 mt-1">0</div>
         </button>
-        <button type="button" data-stat-filter="not_fit" class="stat-filter-card text-left bg-white p-4 rounded-2xl border border-rose-200 shadow-sm hover:border-rose-400 hover:shadow-md transition cursor-pointer">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-rose-600 font-semibold">Không Phù Hợp (Cần Đổi Size)</span>
-            <span class="text-[11px] font-semibold text-rose-500">Bấm để lọc ▾</span>
+
+        <button type="button" data-stat-filter="not_fit" class="stat-filter-card text-left bg-white p-4 sm:p-5 rounded-2xl border border-rose-200 shadow-sm hover:border-rose-400 cursor-pointer">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <span class="text-xs text-rose-700 font-semibold">Không Phù Hợp (Cần Đổi Size)</span>
+              <div id="statProjectsNotFit" class="uipro-stat-num text-3xl font-extrabold text-rose-600 mt-1">0</div>
+              <span class="inline-block text-[11px] font-semibold text-rose-500 mt-1">Bấm để lọc ▾</span>
+            </div>
+            <span class="uipro-stat-icon bg-rose-50 text-rose-600 border border-rose-200">
+              <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+            </span>
           </div>
-          <div id="statProjectsNotFit" class="text-2xl font-black text-rose-600 mt-1">0</div>
         </button>
       </div>
 
-      <!-- Thanh Tìm kiếm & Bộ lọc -->
-      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div class="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3">
+      <!-- Thanh Tìm kiếm & Bộ lọc (Frosted Glass Toolbar) -->
+      <div class="uipro-toolbar p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div class="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <div class="relative flex-1 max-w-md">
-            <input type="text" id="projectsSearchInput" placeholder="Tìm theo tên dự án, loại túi, size túi, size thùng, ngày..." class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-3.5 pr-3 py-2 text-xs text-slate-800 input-focus-ring">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="text" id="projectsSearchInput" placeholder="Tìm theo tên dự án, loại túi, size túi, size thùng, ngày..." class="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-3.5 py-2.5 text-xs text-slate-800 input-focus-ring">
           </div>
-          <select id="projectsFitFilterSelect" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 input-focus-ring">
+          <select id="projectsFitFilterSelect" class="bg-slate-50/90 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700 input-focus-ring">
             <option value="all">Tất cả kết quả đóng thùng</option>
             <option value="fit">✔ Chỉ hiện Phù Hợp</option>
             <option value="not_fit">✘ Chỉ hiện Không Phù Hợp</option>
           </select>
-          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer bg-amber-50/70 border border-amber-200 px-3 py-2 rounded-xl whitespace-nowrap">
+          <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer bg-amber-50/80 border border-amber-200 px-3 py-2.5 rounded-xl whitespace-nowrap">
             <input type="checkbox" id="chkShowDraftProjects" class="w-3.5 h-3.5 text-amber-600 rounded">
             <span>Hiện cả Bản Nháp chờ chốt</span>
             <span id="draftCountBadge" class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-600">0</span>
           </label>
         </div>
 
-        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl self-end sm:self-auto">
-          <button type="button" id="btnViewProjectsCards" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white">Dạng Thẻ & Ảnh</button>
-          <button type="button" id="btnViewProjectsTable" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100">Dạng Bảng Tổng Hợp</button>
+        <div class="flex items-center gap-1 bg-slate-100/90 border border-slate-200/80 p-1 rounded-xl self-end sm:self-auto">
+          <button type="button" id="btnViewProjectsCards" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-sm">Dạng Thẻ &amp; Ảnh</button>
+          <button type="button" id="btnViewProjectsTable" class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white/70">Dạng Bảng Tổng Hợp</button>
         </div>
       </div>
 
       <!-- Trạng thái trống -->
-      <div id="projectsEmptyState" class="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3">
-        <div class="text-base font-bold text-slate-700">Chưa có dự án nào trong mục này</div>
+      <div id="projectsEmptyState" class="bg-white/90 rounded-2xl border border-dashed border-slate-300 p-12 text-center space-y-3 shadow-sm">
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+          <i data-lucide="folder-open" class="w-6 h-6"></i>
+        </div>
+        <div class="font-display text-base font-bold text-slate-700">Chưa có dự án nào trong mục này</div>
         <p class="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
           Hãy mở Telegram nhắn tin kèm Ảnh / Video vào Bot <strong>@test_tui_baobi_bot</strong>, hoặc bấm <strong>"Tổng Dự Án Đã Lưu"</strong> để xem toàn bộ danh sách.
         </p>
       </div>
 
       <!-- Chế độ 1: Lưới Thẻ Dự Án (Cards Grid) -->
-      <div id="projectsCardsContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 hidden"></div>
+      <div id="projectsCardsContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 hidden"></div>
 
       <!-- Chế độ 2: Bảng Tổng Hợp (Table View) -->
-      <div id="projectsTableWrapper" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto hidden">
+      <div id="projectsTableWrapper" class="overflow-x-auto hidden">
         <table class="w-full text-xs text-left">
-          <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider">
+          <thead class="uppercase tracking-wider">
             <tr>
               <th class="p-3">Ngày Thực Hiện</th>
               <th class="p-3">Tên Dự Án</th>
