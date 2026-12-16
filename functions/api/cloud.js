@@ -803,6 +803,27 @@ function shouldAutoParse(text) {
   return false;
 }
 
+const WEIGHT_QTY_RE = /(\d+(?:[.,]\d+)?)\s*(kg|g|gr|gram|gam|ml|l|lít|lit|oz|lb)\b\s*[xX×*]\s*(\d+)/i;
+
+function parseWeightAndQty(line) {
+  const m = String(line || '').match(WEIGHT_QTY_RE);
+  if (!m) return null;
+  const weight = `${m[1]} ${m[2]}`.replace(/\s+/g, ' ').trim();
+  const qty = `${m[3]} túi / thùng`;
+  return { weight, qty };
+}
+
+function splitBagTypeAndSize(line) {
+  const s = String(line || '').trim();
+  const m = s.match(/(\(\s*)?\d+(?:[.,]\d+)?\s*[xX×*]\s*\d+(?:[.,]\d+)?(?:\s*\+\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m))?/i);
+  if (!m || m.index === undefined) return null;
+  const idx = m.index;
+  const rawType = s.slice(0, idx).replace(/[:\-–—,]+$/, '').trim();
+  const rawSize = s.slice(idx).trim();
+  const bagType = /^(pe|pp|opp|pa\/pe|pet\/pe|cpp)$/i.test(rawType) ? rawType.toUpperCase() : rawType;
+  return { bag_type: bagType, bag_size: rawSize };
+}
+
 function parseBagTestMessage(raw) {
   const cleaned = String(raw || '').replace(/(^|\s)#test\b/gi, ' ').trim();
   const lines = cleaned.split(/\r?\n/).map((l) => l.replace(/^[\s•\-*–—]+/, '').trim()).filter(Boolean);
@@ -830,7 +851,7 @@ function parseBagTestMessage(raw) {
         return;
       }
     }
-    if (/^(thùng\s*yêu\s*cầu|thùng\s*mới|box\s*khách\s*yêu\s*cầu|box\s*yêu\s*cầu|thùng\s*khách\s*yêu\s*cầu)\b/i.test(line)) {
+    if (/^(thùng\s*yêu\s*cầu|thùng\s*mới|thùng\s*đề\s*xuất|box\s*khách\s*yêu\s*cầu|box\s*yêu\s*cầu|box\s*mới|box\s*đề\s*xuất|thùng\s*khách\s*yêu\s*cầu)\b/i.test(line)) {
       const m3 = line.match(DIM_3D_RE);
       res.required_carton_size = m3 ? normalizeDim(m3[1]) : line.split(/[:\-]/).slice(1).join(':').trim();
       res.carton_fit = 'not_fit';
@@ -838,35 +859,33 @@ function parseBagTestMessage(raw) {
     }
     if (/^(thùng|thung|carton|box)\b/i.test(line) && DIM_3D_RE.test(line)) {
       const m3 = line.match(DIM_3D_RE);
-      res.trial_carton_size = normalizeDim(m3[1]);
+      const dim = normalizeDim(m3[1]);
+      if (res.trial_carton_size && /dự\s*tính|đề\s*xuất|mới|yêu\s*cầu/i.test(line)) {
+        res.required_carton_size = dim;
+      } else {
+        res.trial_carton_size = dim;
+      }
       if (/không\s*vừa|ko\s*vừa|chật|bị\s*đội|không\s*đạt/i.test(line)) res.carton_fit = 'not_fit';
       else if (/\bvừa\b|\bđạt\b|\bok\b/i.test(line)) res.carton_fit = 'fit';
       return;
     }
-    const mWxQ = line.match(/(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|ml|l))\s*[xX×*]\s*(\d+)/i);
-    if (mWxQ) {
-      res.bag_weight = mWxQ[1].replace(/\s+/g, '');
-      res.bags_per_carton = mWxQ[2] + ' túi/thùng';
+    const wq = parseWeightAndQty(line);
+    if (wq) {
+      res.bag_weight = wq.weight;
+      res.bags_per_carton = wq.qty;
       return;
     }
     if (!res.trial_carton_size && DIM_3D_RE.test(line) && !/túi|bag|pillow|zip/i.test(line)) {
       res.trial_carton_size = normalizeDim(line.match(DIM_3D_RE)[1]);
+      if (/không\s*vừa|ko\s*vừa|chật|bị\s*đội|không\s*đạt/i.test(line)) res.carton_fit = 'not_fit';
+      else if (/\bvừa\b|\bđạt\b|\bok\b/i.test(line)) res.carton_fit = 'fit';
       return;
     }
     if (res.project_name && !res.bag_size && DIM_2D_RE.test(line)) {
-      const noNote = line.replace(/\((?!\s*\d+(?:[.,]\d+)?\s*[xX×*])([^)]+)\)/g, (_m, g1) => {
-        if (g1 && g1.trim()) extraNotes.push(g1.trim());
-        return ' ';
-      });
-      const m2 = noNote.match(DIM_2D_RE);
-      const hasParenDim = /\(\s*\d+(?:[.,]\d+)?\s*[xX×*]/.test(noNote);
-      if (m2) {
-        res.bag_size = hasParenDim ? normalizeDim(noNote.replace(/^[^:]*:\s*/, '')) : normalizeDim(m2[1]);
-        const rem = (noNote.slice(0, m2.index) + ' ' + noNote.slice(m2.index + m2[0].length))
-          .replace(/[:\-–—,]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (rem) res.bag_type = /^(pe|pp|opp|pa\/pe|pet\/pe|cpp)$/i.test(rem) ? rem.toUpperCase() : rem;
+      const split = splitBagTypeAndSize(line);
+      if (split) {
+        if (split.bag_type) res.bag_type = split.bag_type;
+        if (split.bag_size) res.bag_size = split.bag_size;
       }
       return;
     }
@@ -903,40 +922,37 @@ function parseRetestInput(text, existingProjectName = '') {
       out.bag_weight = line.replace(/^(khối\s*lượng|kl|trọng\s*lượng)\s*[:\-]\s*/i, '').trim();
     } else if (/^(số\s*lượng|sl|quy\s*cách)\s*[:\-]/i.test(line)) {
       out.bags_per_carton = line.replace(/^(số\s*lượng|sl|quy\s*cách)\s*[:\-]\s*/i, '').trim();
-    } else if (/^(đề\s*xuất|size\s*đề\s*xuất|thùng\s*yêu\s*cầu|box\s*yêu\s*cầu)\s*[:\-]/i.test(line)) {
+    } else if (/^(đề\s*xuất|size\s*đề\s*xuất|thùng\s*yêu\s*cầu|box\s*yêu\s*cầu|box\s*đề\s*xuất)\s*[:\-]?/i.test(line) && DIM_3D_RE.test(line)) {
       const m3 = line.match(DIM_3D_RE);
       out.required_carton_size = m3 ? normalizeDim(m3[1]) : line.replace(/^[^:\-]+[:\-]\s*/, '').trim();
-    } else if (/^(size\s*thùng|thùng\s*thử|thùng\s*mới|thùng|carton|box)\s*[:\-]/i.test(line)) {
+    } else if (/^(size\s*thùng|thùng\s*thử|thùng\s*mới|thùng|carton|box)\b/i.test(line) && DIM_3D_RE.test(line)) {
       const m3 = line.match(DIM_3D_RE);
-      out.trial_carton_size = m3 ? normalizeDim(m3[1]) : line.replace(/^[^:\-]+[:\-]\s*/, '').trim();
+      const dim = normalizeDim(m3[1]);
+      if (out.trial_carton_size && /dự\s*tính|đề\s*xuất|mới|yêu\s*cầu/i.test(line)) {
+        out.required_carton_size = dim;
+      } else {
+        out.trial_carton_size = dim;
+      }
     } else if (/^(ghi\s*chú|note|nội\s*dung)\s*[:\-]/i.test(line)) {
       freeNotes.push(line.replace(/^(ghi\s*chú|note|nội\s*dung)\s*[:\-]\s*/i, '').trim());
     } else if (normProj && line.toLowerCase() === normProj) {
-      // Bỏ qua nếu người dùng dán lặp lại đúng tên dự án
       return;
-    } else if (/(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gram|ml|l))\s*[xX×*]\s*(\d+)/i.test(line)) {
-      const mWxQ = line.match(/(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gram|ml|l))\s*[xX×*]\s*(\d+)/i);
-      out.bag_weight = mWxQ[1].replace(/\s+/g, '');
-      out.bags_per_carton = mWxQ[2] + ' túi/thùng';
+    } else if (WEIGHT_QTY_RE.test(line)) {
+      const wq = parseWeightAndQty(line);
+      if (wq) {
+        out.bag_weight = wq.weight;
+        out.bags_per_carton = wq.qty;
+      }
     } else if (!out.trial_carton_size && DIM_3D_RE.test(line) && !/túi|bag|pillow|zip/i.test(line)) {
       const m3 = line.match(DIM_3D_RE);
       out.trial_carton_size = normalizeDim(m3[1]);
       const restNote = line.replace(m3[0], '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
       if (restNote) freeNotes.push(restNote);
     } else if (!out.bag_size && DIM_2D_RE.test(line)) {
-      const noNote = line.replace(/\((?!\s*\d+(?:[.,]\d+)?\s*[xX×*])([^)]+)\)/g, (_m, g1) => {
-        if (g1 && g1.trim()) freeNotes.push(g1.trim());
-        return ' ';
-      });
-      const m2 = noNote.match(DIM_2D_RE);
-      if (m2) {
-        out.bag_size = normalizeDim(m2[1]);
-        const rem = (noNote.slice(0, m2.index) + ' ' + noNote.slice(m2.index + m2[0].length))
-          .replace(/[()]/g, ' ')
-          .replace(/[:\-–—,]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (rem && !out.bag_type) out.bag_type = rem;
+      const split = splitBagTypeAndSize(line);
+      if (split) {
+        if (split.bag_type && !out.bag_type) out.bag_type = split.bag_type;
+        if (split.bag_size) out.bag_size = split.bag_size;
       }
     } else {
       freeNotes.push(line);
