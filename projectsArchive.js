@@ -1325,6 +1325,15 @@
           .filter(Boolean)
           .join(' • ');
 
+        const weightPackCardLine =
+          p.bagWeight && p.bagWeight !== '--'
+            ? p.bagsPerCarton && p.bagsPerCarton !== '--'
+              ? `${p.bagWeight} (${p.bagsPerCarton})`
+              : p.bagWeight
+            : p.bagsPerCarton && p.bagsPerCarton !== '--'
+              ? p.bagsPerCarton
+              : '';
+
         return `
           <article class="${cardCls}">
             <div class="relative">
@@ -1354,6 +1363,7 @@
                   }
                 </div>
                 <h3 class="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition leading-snug line-clamp-2">${escapeHtml(p.projectName)}</h3>
+                ${weightPackCardLine ? `<div class="text-xs font-bold text-blue-700 truncate mt-0.5">⚖️ ${escapeHtml(weightPackCardLine)}</div>` : ''}
                 ${quickSub ? `<div class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtml(quickSub)}</div>` : ''}
               </div>
 
@@ -1369,7 +1379,7 @@
                          <button type="button" data-edit-project="${escapeHtml(p.id)}" class="text-blue-600 hover:text-blue-800 font-semibold px-1.5 py-0.5 rounded hover:bg-blue-50 transition">Sửa</button>
                          <button type="button" data-delete-project="${escapeHtml(p.id)}" class="text-rose-600 hover:text-rose-800 font-semibold px-1.5 py-0.5 rounded hover:bg-rose-50 transition">Xóa</button>
                        </div>`
-                    : `<span class="text-[10px] font-mono text-slate-400">#${escapeHtml(p.id)}</span>`
+                    : ''
                 }
               </div>
             </div>
@@ -2024,6 +2034,285 @@
     }
   }
 
+  // --- Bộ đóng gói Tải Dự Án Xuống (.zip): Word + Excel quy cách + Toàn bộ Ảnh & Clip ---
+  function sanitizeExportFileName(str) {
+    return String(str || '')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+  }
+
+  function buildProjectExportBaseName(proj) {
+    const parts = [proj.projectName || 'Du_an'];
+    if (proj.bagWeight && proj.bagWeight !== '--') parts.push(proj.bagWeight);
+    if (proj.bagsPerCarton && proj.bagsPerCarton !== '--') parts.push(proj.bagsPerCarton);
+    return sanitizeExportFileName(parts.join(' - ')) || 'Du_an_thu_tui';
+  }
+
+  function buildProjectSpecDocHtml(proj, isExcel) {
+    const origDate = proj.initialSpec && proj.initialSpec.test_date
+      ? formatDisplayDate(proj.initialSpec.test_date)
+      : formatDisplayDate(proj.date);
+    const retestTs = proj.latestRetest
+      ? (proj.latestRetest.added_at || formatDisplayDate(proj.latestRetest.retest_date || proj.date))
+      : '';
+    const statusText = proj.cartonFit === 'fit' ? 'Phù Hợp' : proj.cartonFit === 'not_fit' ? 'Không Phù Hợp' : 'Đang Đánh Giá';
+    const headerTag = isExcel
+      ? '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">'
+      : '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">';
+
+    const oldRowHtml = proj.latestRetest && proj.initialSpec
+      ? `<tr>
+           <td style="font-weight:bold;background:#fff1f2;color:#9f1239;">Quy cách cũ (Trước khi thay đổi)</td>
+           <td style="background:#fff1f2;color:#881337;">
+             Loại túi: ${escapeHtml(proj.initialSpec.bag_type || '--')} | Size túi: ${escapeHtml(proj.initialSpec.bag_size || '--')} |
+             KL: ${escapeHtml(proj.initialSpec.bag_weight || '--')} (${escapeHtml(proj.initialSpec.bags_per_carton || '--')}) |
+             Size thùng cũ: ${escapeHtml(proj.initialSpec.trial_carton_size || '--')}
+           </td>
+         </tr>`
+      : '';
+
+    return `<!DOCTYPE html>${headerTag}<head><meta charset="utf-8"><title>${escapeHtml(proj.projectName)}</title>
+      <style>
+        body { font-family: Arial, sans-serif; font-size: 13px; color: #0f172a; }
+        h2 { color: #065f46; margin-bottom: 4px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+        th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+        th { background: #ecfdf5; color: #065f46; font-weight: bold; width: 32%; }
+      </style></head><body>
+      <h2>THÔNG TIN QUY CÁCH THỬ TÚI &amp; ĐÓNG THÙNG</h2>
+      <p><b>Dự án:</b> ${escapeHtml(proj.projectName)}</p>
+      <table>
+        <tr><th>Tên dự án</th><td><b>${escapeHtml(proj.projectName)}</b></td></tr>
+        <tr><th>Ngày thực hiện ban đầu</th><td>${escapeHtml(origDate)}</td></tr>
+        ${retestTs ? `<tr><th>Mốc bổ sung / cải thiện</th><td style="color:#047857;font-weight:bold;">${escapeHtml(retestTs)}</td></tr>` : ''}
+        <tr><th>Loại túi</th><td>${escapeHtml(proj.bagType)}</td></tr>
+        <tr><th>Size túi</th><td>${escapeHtml(proj.bagSize)}</td></tr>
+        <tr><th>Khối lượng túi</th><td><b>${escapeHtml(proj.bagWeight)}</b></td></tr>
+        <tr><th>Số lượng túi / thùng</th><td><b>${escapeHtml(proj.bagsPerCarton)}</b></td></tr>
+        <tr><th>Size thùng phù hợp</th><td><b>${escapeHtml(proj.cartonSize)}</b></td></tr>
+        <tr><th>Đánh giá kết quả</th><td style="font-weight:bold;color:${proj.cartonFit === 'fit' ? '#047857' : '#be123c'};">${escapeHtml(statusText)}</td></tr>
+        ${proj.suggestedCartonSize ? `<tr><th>Thùng đề xuất</th><td>${escapeHtml(proj.suggestedCartonSize)}</td></tr>` : ''}
+        ${oldRowHtml}
+        <tr><th>Ghi chú thực tế</th><td style="white-space:pre-line;">${escapeHtml(proj.notes || '--')}</td></tr>
+      </table>
+    </body></html>`;
+  }
+
+  let _crc32Table = null;
+  function crc32Bytes(buf) {
+    if (!_crc32Table) {
+      _crc32Table = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        _crc32Table[i] = c >>> 0;
+      }
+    }
+    let crc = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+      crc = _crc32Table[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function buildZipUint8Array(entries) {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    entries.forEach(entry => {
+      const nameBytes = encoder.encode(entry.name);
+      const data = entry.data instanceof Uint8Array ? entry.data : new Uint8Array(entry.data);
+      const crc = crc32Bytes(data);
+      const size = data.length;
+
+      // Local file header (30 bytes + name)
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true); // signature
+      lv.setUint16(4, 20, true); // version
+      lv.setUint16(6, 0x0800, true); // UTF-8 flag
+      lv.setUint16(8, 0, true); // STORE (no compression)
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+
+      localParts.push(lh, data);
+
+      // Central directory header (46 bytes + name)
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + data.length;
+    });
+
+    const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    const totalLen = offset + centralSize + eocd.length;
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    localParts.forEach(p => { out.set(p, pos); pos += p.length; });
+    centralParts.forEach(p => { out.set(p, pos); pos += p.length; });
+    out.set(eocd, pos);
+    return out;
+  }
+
+  async function fetchMediaBytesForZip(item) {
+    if (item.source === 'telegram' && item.tg_file_id) {
+      if (await checkCfMediaProxy()) {
+        const resp = await fetch(buildCfMediaUrl(item.tg_file_id));
+        if (!resp.ok) return null;
+        const mime = resp.headers.get('Content-Type') || (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        return { bytes: buf, mime };
+      }
+      const res = await fetchTelegramMedia(item.tg_file_id);
+      if (!res || !res.ok || !res.data_url) return null;
+      const parsed = dataUrlToBlob(res.data_url, item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+      if (!parsed) return null;
+      const buf = new Uint8Array(await parsed.blob.arrayBuffer());
+      return { bytes: buf, mime: parsed.mime };
+    }
+    const url = item.download || item.full || item.url;
+    if (!url) return null;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const mime = resp.headers.get('Content-Type') || (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+      return { bytes: new Uint8Array(await resp.arrayBuffer()), mime };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extFromMime(mime, isVideo) {
+    const m = String(mime || '').toLowerCase();
+    if (m.includes('png')) return 'png';
+    if (m.includes('webp')) return 'webp';
+    if (m.includes('gif')) return 'gif';
+    if (m.includes('webm')) return 'webm';
+    if (m.includes('quicktime')) return 'mov';
+    if (m.includes('mp4') || isVideo) return 'mp4';
+    return 'jpg';
+  }
+
+  async function downloadProjectBundle(proj, btnEl) {
+    if (!proj) return;
+    const statusEl = document.getElementById('downloadProjectZipStatus');
+    const origBtnHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = '<span>⏳ Đang chuẩn bị gói dự án...</span>';
+    }
+    try {
+      const baseName = buildProjectExportBaseName(proj);
+      const enc = new TextEncoder();
+      const entries = [
+        { name: `${baseName}.doc`, data: enc.encode('\uFEFF' + buildProjectSpecDocHtml(proj, false)) },
+        { name: `${baseName}.xls`, data: enc.encode('\uFEFF' + buildProjectSpecDocHtml(proj, true)) }
+      ];
+
+      const visibleMedia = (proj.media || []).filter(m => isAdmin() || !m.hidden);
+      const hasBothPhases =
+        visibleMedia.some(m => m.phase === 'retest') && visibleMedia.some(m => m.phase !== 'retest');
+
+      let imgIdx = 0;
+      let vidIdx = 0;
+      let skipped = 0;
+
+      for (let i = 0; i < visibleMedia.length; i++) {
+        const m = visibleMedia[i];
+        if (btnEl) btnEl.innerHTML = `<span>⏳ Đang tải tệp ${i + 1} / ${visibleMedia.length}...</span>`;
+        if (statusEl) statusEl.textContent = `Đang đóng gói ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${visibleMedia.length})...`;
+        try {
+          const got = await fetchMediaBytesForZip(m);
+          if (!got || !got.bytes || !got.bytes.length) {
+            skipped++;
+            continue;
+          }
+          const isVid = m.type === 'video';
+          const num = String(isVid ? ++vidIdx : ++imgIdx).padStart(2, '0');
+          const ext = extFromMime(got.mime, isVid);
+          const phaseFolder = hasBothPhases ? (m.phase === 'retest' ? 'Quy_cach_moi/' : 'Quy_cach_cu/') : '';
+          const typeFolder = isVid ? 'Clip/' : 'Hinh_anh/';
+          const prefix = isVid ? 'Clip' : 'Anh';
+          entries.push({
+            name: `${phaseFolder}${typeFolder}${prefix}_${num}.${ext}`,
+            data: got.bytes
+          });
+        } catch (_) {
+          skipped++;
+        }
+      }
+
+      if (btnEl) btnEl.innerHTML = '<span>📦 Đang nén file .zip...</span>';
+      const zipBytes = buildZipUint8Array(entries);
+      const blob = new Blob([zipBytes], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+      if (statusEl) {
+        statusEl.textContent = skipped
+          ? `✅ Đã tải "${baseName}.zip" (bỏ qua ${skipped} tệp lỗi / > 20 MB).`
+          : `✅ Đã tải xong "${baseName}.zip"!`;
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast(`📦 Đã tải gói dự án "${baseName}.zip"!`, 'success');
+      }
+    } catch (err) {
+      alert('Không thể đóng gói dự án: ' + err.message);
+      if (statusEl) statusEl.textContent = 'Lỗi tải dự án: ' + err.message;
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origBtnHtml;
+      }
+    }
+  }
+
   function openProjectDetail(projectId, startIndex = 0) {
     const proj = ArchiveState.projects.find(p => p.id === String(projectId));
     if (!proj) return;
@@ -2083,7 +2372,20 @@
              </div>`
           : ''
       }
+
+      <div class="pt-1">
+        <button type="button" id="btnDownloadProjectZip" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition">
+          <span>📦 Tải dự án xuống (.zip)</span>
+        </button>
+        <div id="downloadProjectZipStatus" class="text-[10px] text-slate-400 text-center mt-1">
+          Gồm file Word &amp; Excel quy cách phù hợp + toàn bộ hình ảnh &amp; clip
+        </div>
+      </div>
     `;
+
+    document.getElementById('btnDownloadProjectZip')?.addEventListener('click', e => {
+      downloadProjectBundle(proj, e.currentTarget);
+    });
 
     document.getElementById('btnDetailProposedFit')?.addEventListener('click', e => {
       confirmProposedCarton(proj.id, 'fit', e.currentTarget);
