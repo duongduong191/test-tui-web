@@ -36,9 +36,21 @@ const EDITABLE_FIELDS = [
   ['notes', '📝 Ghi chú'],
 ];
 
+const RETEST_EDIT_FIELDS = [
+  ['test_date', '📅 Ngày thử lại'],
+  ['bag_type', '🛍️ Loại túi mới'],
+  ['bag_size', '📐 Size túi mới'],
+  ['bag_weight', '⚖️ Khối lượng mới'],
+  ['bags_per_carton', '🔢 SL / thùng mới'],
+  ['trial_carton_size', '📦 Size thùng mới'],
+  ['required_carton_size', '🆕 Thùng đề xuất'],
+  ['notes', '📝 Ghi chú / Nội dung'],
+];
+
 const BOT_COMMANDS_LIST = [
   { command: 'menu', description: 'Mở bảng chọn nhanh chức năng' },
-  { command: 'bosung', description: 'Bổ sung thông tin thử lại (dự án không vừa)' },
+  { command: 'tao_moi', description: 'Tạo dự án thử túi mới' },
+  { command: 'bosung', description: 'Bổ sung thông tin thử lại (dự án không phù hợp)' },
   { command: 'bosung_media', description: 'Bổ sung thêm Ảnh / Clip (≤ 20MB) vào dự án' },
   { command: 'web', description: 'Mở Web Thông Tin Thử Túi' },
   { command: 'ds_test', description: 'Xem danh sách dự án (Tên, SP, Khối lượng)' },
@@ -386,7 +398,7 @@ async function updateProject(db, recId, updates) {
     newValues.carton_fit = nextFit;
   }
 
-  if (applyProposed || changedFields.length > 0) {
+  if (applyProposed) {
     if (!extra.initial_spec) {
       extra.initial_spec = {
         test_date: obj.test_date || '',
@@ -400,7 +412,7 @@ async function updateProject(db, recId, updates) {
         notes: obj.notes || '',
       };
     }
-    if (applyProposed && nextFit === 'not_fit' && proposedSizeInput) {
+    if (nextFit === 'not_fit' && proposedSizeInput) {
       newValues.proposed_tested = proposedSizeInput;
     }
     extra.retests.push({
@@ -409,13 +421,16 @@ async function updateProject(db, recId, updates) {
       prev_carton_fit: prevFit,
       carton_fit: nextFit,
       added_at: nowVnShort(),
-      source: applyProposed ? 'web_proposed_check' : 'web_edit',
+      source: 'web_proposed_check',
       updated_fields: changedFields,
       old_values: oldValues,
       changes: newValues,
       new_photos: [],
       new_videos: [],
     });
+  } else {
+    // Sửa tay trên Web: chỉ cập nhật thẳng thông số mới, không tạo thẻ "Cũ / Mới" gạch bỏ
+    extra.retests = (extra.retests || []).filter((rt) => rt && rt.source !== 'web_edit');
   }
 
   if (updates._initial_spec && typeof updates._initial_spec === 'object') {
@@ -437,6 +452,21 @@ async function updateProject(db, recId, updates) {
   ['test_date', 'project_name', 'bag_type', 'bag_size', 'bag_weight', 'bags_per_carton', 'trial_carton_size', 'carton_fit', 'required_carton_size', 'notes'].forEach((k) => {
     if (updates[k] !== undefined && updates[k] !== null) obj[k] = String(updates[k]).trim();
   });
+
+  // Nếu dự án chưa từng có đợt bổ sung thật (/bosung), đồng bộ initial_spec theo bản đã sửa sạch
+  if (!applyProposed && (!extra.retests || extra.retests.length === 0) && !updates._initial_spec) {
+    extra.initial_spec = {
+      test_date: obj.test_date || '',
+      bag_type: obj.bag_type || '',
+      bag_size: obj.bag_size || '',
+      bag_weight: obj.bag_weight || '',
+      bags_per_carton: obj.bags_per_carton || '',
+      trial_carton_size: obj.trial_carton_size || '',
+      carton_fit: obj.carton_fit || 'unknown',
+      required_carton_size: obj.required_carton_size || '',
+      notes: obj.notes || '',
+    };
+  }
 
   obj.extra_meta = extra;
   return await saveProjectObj(db, obj);
@@ -567,7 +597,7 @@ function formatRecordForWeb(r, role) {
   const hiddenSet = new Set((extra.hidden_media || []).map(String));
 
   const retestMediaMap = {};
-  const retestsArr = extra.retests || [];
+  const retestsArr = (extra.retests || []).filter((rt) => rt && rt.source !== 'web_edit');
   const latestRetestDate = retestsArr.length ? String(retestsArr[retestsArr.length - 1].retest_date || '') : '';
   retestsArr.forEach((rt) => {
     const dt = String(rt.retest_date || '');
@@ -853,10 +883,12 @@ function parseBagTestMessage(raw) {
   return res;
 }
 
-function parseRetestInput(text) {
+function parseRetestInput(text, existingProjectName = '') {
   const out = { test_date: '', bag_type: '', bag_size: '', bag_weight: '', bags_per_carton: '', trial_carton_size: '', required_carton_size: '', notes: '' };
-  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/^[\s•\-*–—]+/, '').trim()).filter(Boolean);
   const freeNotes = [];
+  const normProj = String(existingProjectName || '').trim().toLowerCase();
+
   lines.forEach((line) => {
     if (/^(ngày|date)\s*[:\-]/i.test(line)) {
       const val = line.replace(/^(ngày|date)\s*[:\-]\s*/i, '').trim();
@@ -871,12 +903,41 @@ function parseRetestInput(text) {
       out.bag_weight = line.replace(/^(khối\s*lượng|kl|trọng\s*lượng)\s*[:\-]\s*/i, '').trim();
     } else if (/^(số\s*lượng|sl|quy\s*cách)\s*[:\-]/i.test(line)) {
       out.bags_per_carton = line.replace(/^(số\s*lượng|sl|quy\s*cách)\s*[:\-]\s*/i, '').trim();
-    } else if (/^(size\s*thùng|thùng\s*thử|thùng\s*mới|thùng)\s*[:\-]/i.test(line)) {
-      out.trial_carton_size = line.replace(/^(size\s*thùng|thùng\s*thử|thùng\s*mới|thùng)\s*[:\-]\s*/i, '').trim();
-    } else if (/^(đề\s*xuất|size\s*đề\s*xuất)\s*[:\-]/i.test(line)) {
-      out.required_carton_size = line.replace(/^(đề\s*xuất|size\s*đề\s*xuất)\s*[:\-]\s*/i, '').trim();
+    } else if (/^(đề\s*xuất|size\s*đề\s*xuất|thùng\s*yêu\s*cầu|box\s*yêu\s*cầu)\s*[:\-]/i.test(line)) {
+      const m3 = line.match(DIM_3D_RE);
+      out.required_carton_size = m3 ? normalizeDim(m3[1]) : line.replace(/^[^:\-]+[:\-]\s*/, '').trim();
+    } else if (/^(size\s*thùng|thùng\s*thử|thùng\s*mới|thùng|carton|box)\s*[:\-]/i.test(line)) {
+      const m3 = line.match(DIM_3D_RE);
+      out.trial_carton_size = m3 ? normalizeDim(m3[1]) : line.replace(/^[^:\-]+[:\-]\s*/, '').trim();
     } else if (/^(ghi\s*chú|note|nội\s*dung)\s*[:\-]/i.test(line)) {
       freeNotes.push(line.replace(/^(ghi\s*chú|note|nội\s*dung)\s*[:\-]\s*/i, '').trim());
+    } else if (normProj && line.toLowerCase() === normProj) {
+      // Bỏ qua nếu người dùng dán lặp lại đúng tên dự án
+      return;
+    } else if (/(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gram|ml|l))\s*[xX×*]\s*(\d+)/i.test(line)) {
+      const mWxQ = line.match(/(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gram|ml|l))\s*[xX×*]\s*(\d+)/i);
+      out.bag_weight = mWxQ[1].replace(/\s+/g, '');
+      out.bags_per_carton = mWxQ[2] + ' túi/thùng';
+    } else if (!out.trial_carton_size && DIM_3D_RE.test(line) && !/túi|bag|pillow|zip/i.test(line)) {
+      const m3 = line.match(DIM_3D_RE);
+      out.trial_carton_size = normalizeDim(m3[1]);
+      const restNote = line.replace(m3[0], '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (restNote) freeNotes.push(restNote);
+    } else if (!out.bag_size && DIM_2D_RE.test(line)) {
+      const noNote = line.replace(/\((?!\s*\d+(?:[.,]\d+)?\s*[xX×*])([^)]+)\)/g, (_m, g1) => {
+        if (g1 && g1.trim()) freeNotes.push(g1.trim());
+        return ' ';
+      });
+      const m2 = noNote.match(DIM_2D_RE);
+      if (m2) {
+        out.bag_size = normalizeDim(m2[1]);
+        const rem = (noNote.slice(0, m2.index) + ' ' + noNote.slice(m2.index + m2[0].length))
+          .replace(/[()]/g, ' ')
+          .replace(/[:\-–—,]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (rem && !out.bag_type) out.bag_type = rem;
+      }
     } else {
       freeNotes.push(line);
     }
@@ -941,6 +1002,7 @@ function buildPreviewKeyboard() {
 function buildMainMenuKeyboard() {
   return {
     inline_keyboard: [
+      [{ text: '➕ Tạo dự án mới', callback_data: 'menu:tao_moi' }],
       [{ text: '🔄 Bổ sung dự án thử lại (Không Phù Hợp)', callback_data: 'menu:bosung' }],
       [{ text: '📎 Bổ sung Ảnh / Clip vào dự án', callback_data: 'menu:bosung_media' }],
       [
@@ -953,6 +1015,20 @@ function buildMainMenuKeyboard() {
       ],
     ],
   };
+}
+
+async function sendCreateProjectPrompt(db, token, chatId, userId) {
+  await kvDel(db, 'WAIT_' + userId);
+  await kvDel(db, 'DRAFT_' + userId);
+  const today = todayYyyymmdd();
+  await tgSend(
+    token,
+    chatId,
+    '➕ <b>TẠO DỰ ÁN THỬ TÚI MỚI</b>\n\n' +
+      '👉 Hãy gửi <b>Ảnh / Clip (≤ 20 MB)</b> kèm 5 dòng thông tin theo mẫu dưới đây (hoặc gửi chữ trước rồi bấm <i>📷 Thêm ảnh / Clip</i> sau đều được):\n' +
+      `<pre>${today}\nTên dự án (vd: ALASKO mango CHUNK 25 mm)\nLoại túi + Size túi (vd: ép 2 biên 33.2 x 34.29 cm)\n2.27 kg x 2 túi / thùng\nThùng: 28 x 25.4 x 15.2 cm (vừa / không vừa)</pre>\n` +
+      '<i>Gửi xong bot sẽ hiện bảng xem trước để bạn chỉnh sửa &amp; xác nhận lưu lên Web!</i>'
+  );
 }
 
 function countRecordMedia(r) {
@@ -1131,8 +1207,7 @@ async function startRetestForRecord(db, token, chatId, userId, recId) {
   );
 }
 
-async function sendRetestPreview(db, token, chatId, rtDraft) {
-  const rec = await getRowById(db, rtDraft.rec_id);
+function formatRetestPreviewHtml(rec, rtDraft) {
   const name = rec ? rec.project_name : '#' + rtDraft.rec_id;
   const lines = [
     `🔄 <b>XÁC NHẬN BỔ SUNG THỬ LẠI — #${rtDraft.rec_id} ${escapeHtml(name)}</b>`,
@@ -1143,19 +1218,38 @@ async function sendRetestPreview(db, token, chatId, rtDraft) {
   if (rtDraft.bag_weight) lines.push(`⚖️ Khối lượng mới: <code>${escapeHtml(rtDraft.bag_weight)}</code>`);
   if (rtDraft.bags_per_carton) lines.push(`🔢 SL/thùng mới: <code>${escapeHtml(rtDraft.bags_per_carton)}</code>`);
   if (rtDraft.trial_carton_size) lines.push(`📦 Size thùng thử mới: <code>${escapeHtml(rtDraft.trial_carton_size)}</code>`);
-  if (rtDraft.required_carton_size) lines.push(`🆕 Đề xuất mới: <code>${escapeHtml(rtDraft.required_carton_size)}</code>`);
-  if (rtDraft.notes) lines.push(`📝 Nội dung bổ sung: ${escapeHtml(rtDraft.notes)}`);
+  if (rtDraft.required_carton_size) lines.push(`🆕 Thùng đề xuất mới: <code>${escapeHtml(rtDraft.required_carton_size)}</code>`);
+  if (rtDraft.notes) lines.push(`📝 Nội dung / Ghi chú: ${escapeHtml(rtDraft.notes)}`);
   const pCnt = (rtDraft.photo_drive_ids || []).length;
   const vCnt = (rtDraft.video_drive_ids || []).length;
   if (pCnt || vCnt) lines.push(`📎 Đính kèm mới: 📷 ${pCnt} ảnh • 🎬 ${vCnt} clip`);
-  lines.push('\n<i>Chọn kết quả lần thử lại này để lưu (tự tô xanh nội dung mới trên Web):</i>');
-  await tgSend(token, chatId, lines.join('\n'), {
+  lines.push('\n<i>Kiểm tra lại thông số (bấm ✏️ Chỉnh sửa nội dung nếu cần) rồi chọn kết quả để lưu:</i>');
+  return lines.join('\n');
+}
+
+function buildRetestPreviewKeyboard() {
+  return {
     inline_keyboard: [
       [{ text: '✅ Phù Hợp (Lưu bổ sung)', callback_data: 'bt:retest_save:fit' }],
       [{ text: '❌ Vẫn Không Phù Hợp (Lưu bổ sung)', callback_data: 'bt:retest_save:not_fit' }],
+      [
+        { text: '✏️ Chỉnh sửa nội dung', callback_data: 'bt:retest_edit_menu' },
+        { text: '📷 Thêm ảnh / Clip', callback_data: 'bt:retest_add_media' },
+      ],
       [{ text: '🗑️ Hủy', callback_data: 'bt:retest_cancel' }],
     ],
-  });
+  };
+}
+
+async function sendRetestPreview(db, token, chatId, rtDraft, editMsgId = 0) {
+  const rec = await getRowById(db, rtDraft.rec_id);
+  const html = formatRetestPreviewHtml(rec, rtDraft);
+  const kb = buildRetestPreviewKeyboard();
+  if (editMsgId) {
+    await tgEdit(token, chatId, editMsgId, html, kb);
+  } else {
+    await tgSend(token, chatId, html, kb);
+  }
 }
 
 async function handleAddMediaCommand(db, token, chatId, userId, argText) {
@@ -1300,12 +1394,62 @@ async function handleCallbackQuery(db, cfg, cq) {
     );
   }
 
+  if (data === 'menu:tao_moi') return await sendCreateProjectPrompt(db, token, chatId, userId);
   if (data === 'menu:bosung') return await handleRetestCommand(db, token, chatId, userId, '');
   if (data.startsWith('bt:retest_pick:')) return await startRetestForRecord(db, token, chatId, userId, Number(data.split(':')[2]));
   if (data === 'bt:retest_cancel') {
     await kvDel(db, waitKey);
     await kvDel(db, 'RETEST_' + userId);
     return await tgEdit(token, chatId, msgId, '✅ Đã hủy bổ sung dự án thử lại.');
+  }
+  if (data === 'bt:retest_back') {
+    const rtDraft = parseJsonSafe(await kvGet(db, 'RETEST_' + userId), null);
+    if (!rtDraft || !rtDraft.rec_id) {
+      return await tgEdit(token, chatId, msgId, '⚠️ Không tìm thấy bản nháp bổ sung. Gõ /bosung để chọn lại nhé.');
+    }
+    await kvSet(db, waitKey, 'retest:' + rtDraft.rec_id);
+    return await sendRetestPreview(db, token, chatId, rtDraft, msgId);
+  }
+  if (data === 'bt:retest_add_media') {
+    const rtDraft = parseJsonSafe(await kvGet(db, 'RETEST_' + userId), null);
+    if (!rtDraft || !rtDraft.rec_id) {
+      return await tgEdit(token, chatId, msgId, '⚠️ Không tìm thấy bản nháp bổ sung. Gõ /bosung để chọn lại nhé.');
+    }
+    await kvSet(db, waitKey, 'retest:' + rtDraft.rec_id);
+    return await tgEdit(token, chatId, msgId, '📷🎬 Hãy <b>gửi thêm ảnh hoặc clip (≤ 20 MB)</b> của lần thử lại ngay vào khung chat này!', {
+      inline_keyboard: [[{ text: '⬅️ Quay lại bản xem trước', callback_data: 'bt:retest_back' }]],
+    });
+  }
+  if (data === 'bt:retest_edit_menu') {
+    const rtDraft = parseJsonSafe(await kvGet(db, 'RETEST_' + userId), null);
+    if (!rtDraft || !rtDraft.rec_id) {
+      return await tgEdit(token, chatId, msgId, '⚠️ Không tìm thấy bản nháp bổ sung. Gõ /bosung để chọn lại nhé.');
+    }
+    const rows = [];
+    for (let i = 0; i < RETEST_EDIT_FIELDS.length; i += 2) {
+      const r = [{ text: RETEST_EDIT_FIELDS[i][1], callback_data: 'bt:retest_edit:' + RETEST_EDIT_FIELDS[i][0] }];
+      if (RETEST_EDIT_FIELDS[i + 1]) r.push({ text: RETEST_EDIT_FIELDS[i + 1][1], callback_data: 'bt:retest_edit:' + RETEST_EDIT_FIELDS[i + 1][0] });
+      rows.push(r);
+    }
+    rows.push([{ text: '⬅️ Quay lại bản xem trước', callback_data: 'bt:retest_back' }]);
+    return await tgEdit(token, chatId, msgId, '✏️ <b>CHỌN NỘI DUNG BỔ SUNG CẦN SỬA / CHỐT LẠI:</b>', { inline_keyboard: rows });
+  }
+  if (data.startsWith('bt:retest_edit:')) {
+    const fKey = data.slice('bt:retest_edit:'.length);
+    const rtDraft = parseJsonSafe(await kvGet(db, 'RETEST_' + userId), null);
+    if (!rtDraft || !rtDraft.rec_id) {
+      return await tgEdit(token, chatId, msgId, '⚠️ Không tìm thấy bản nháp bổ sung. Gõ /bosung để chọn lại nhé.');
+    }
+    const labelObj = RETEST_EDIT_FIELDS.find((it) => it[0] === fKey);
+    const label = labelObj ? labelObj[1] : fKey;
+    await kvSet(db, waitKey, 'retest_edit:' + fKey);
+    return await tgEdit(
+      token,
+      chatId,
+      msgId,
+      `✏️ Nhập nội dung mới cho <b>${escapeHtml(label)}</b>\n• Hiện tại: <code>${escapeHtml(rtDraft[fKey] || 'Trống')}</code>\n<i>(Gõ <code>-</code> để xóa trắng mục này)</i>`,
+      { inline_keyboard: [[{ text: '⬅️ Hủy sửa', callback_data: 'bt:retest_back' }]] }
+    );
   }
   if (data === 'bt:retest_save:fit' || data === 'bt:retest_save:not_fit') {
     const newFit = data.split(':')[2];
@@ -1512,6 +1656,7 @@ async function handleTelegramUpdate(db, cfg, update) {
   }
   if (/^\/start(@\w+)?(\s+.*)?$/i.test(rawText)) return await sendMenuMessage(token, chatId, msg.from && msg.from.first_name, true);
   if (/^\/menu(@\w+)?$/i.test(rawText)) return await sendMenuMessage(token, chatId, '', false);
+  if (/^\/(tao_moi|test_tui)(@\w+)?$/i.test(rawText)) return await sendCreateProjectPrompt(db, token, chatId, userId);
   if (/^\/web(@\w+)?$/i.test(rawText)) return await tgSend(token, chatId, `🌐 <b>WEB THÔNG TIN THỬ TÚI (24/7)</b>\n👉 <a href="${cfg.webUrl}">${cfg.webUrl}</a>`);
   if (/^\/help(@\w+)?$/i.test(rawText)) {
     return await tgSend(
@@ -1613,6 +1758,23 @@ async function handleTelegramUpdate(db, cfg, update) {
     return;
   }
 
+  // 1C-edit. Chờ sửa 1 trường trong bản nháp bổ sung (/bosung -> ✏️ Chỉnh sửa nội dung)
+  if (waiting.startsWith('retest_edit:') && msg.text) {
+    const fieldKey = waiting.slice('retest_edit:'.length);
+    const rtKey = 'RETEST_' + userId;
+    const rtDraft = parseJsonSafe(await kvGet(db, rtKey), null);
+    if (rtDraft && rtDraft.rec_id) {
+      let val = rawText === '-' ? '' : rawText;
+      if (fieldKey === 'test_date' && val) val = normalizeDate(val) || val;
+      rtDraft[fieldKey] = val;
+      await kvSet(db, rtKey, JSON.stringify(rtDraft));
+      await kvSet(db, waitKey, 'retest:' + rtDraft.rec_id);
+      return await sendRetestPreview(db, token, chatId, rtDraft);
+    }
+    await kvDel(db, waitKey);
+    return await tgSend(token, chatId, '⚠️ Không tìm thấy bản nháp bổ sung. Gõ /bosung để chọn lại nhé.');
+  }
+
   // 1C. Chờ bổ sung thử lại (/bosung)
   if (waiting.startsWith('retest:')) {
     const targetRecId = Number(waiting.slice(7));
@@ -1636,7 +1798,8 @@ async function handleTelegramUpdate(db, cfg, update) {
     if (uploadedPhotoId && !rtDraft.photo_drive_ids.includes(uploadedPhotoId)) rtDraft.photo_drive_ids.push(uploadedPhotoId);
     if (uploadedVideoId && !rtDraft.video_drive_ids.includes(uploadedVideoId)) rtDraft.video_drive_ids.push(uploadedVideoId);
     if (content) {
-      const parsedRt = parseRetestInput(content);
+      const existingRec = await getRowById(db, targetRecId);
+      const parsedRt = parseRetestInput(content, existingRec ? existingRec.project_name : '');
       ['test_date', 'bag_type', 'bag_size', 'bag_weight', 'bags_per_carton', 'trial_carton_size', 'required_carton_size', 'notes'].forEach((k) => {
         if (parsedRt[k]) rtDraft[k] = parsedRt[k];
       });
