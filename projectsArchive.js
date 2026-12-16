@@ -2311,81 +2311,288 @@
     }
   }
 
-  async function downloadWholeProjectDirect(proj, btnEl) {
+  function showDownloadConfirmModal(message, onConfirm) {
+    let modal = document.getElementById('prjDownloadConfirmModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'prjDownloadConfirmModal';
+      modal.className = 'fixed inset-0 z-[120] hidden flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4';
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4">
+          <div class="text-sm font-bold text-slate-900 leading-snug" id="prjDlConfirmText"></div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" id="btnPrjDlConfirmNo" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">Không</button>
+            <button type="button" id="btnPrjDlConfirmYes" class="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow transition">Có, tải ngay</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+    }
+    const txtEl = document.getElementById('prjDlConfirmText');
+    if (txtEl) txtEl.textContent = message;
+
+    const yesBtn = document.getElementById('btnPrjDlConfirmYes');
+    const noBtn = document.getElementById('btnPrjDlConfirmNo');
+    const newYes = yesBtn.cloneNode(true);
+    const newNo = noBtn.cloneNode(true);
+    yesBtn.parentNode.replaceChild(newYes, yesBtn);
+    noBtn.parentNode.replaceChild(newNo, noBtn);
+
+    newNo.addEventListener('click', () => modal.classList.add('hidden'));
+    newYes.addEventListener('click', () => {
+      modal.classList.add('hidden');
+      if (typeof onConfirm === 'function') onConfirm();
+    });
+    modal.classList.remove('hidden');
+  }
+
+  function buildSingleFileProjectReportHtml(proj, phaseMode, embeddedMedia) {
+    const isOld = phaseMode === 'initial' && Boolean(proj.latestRetest);
+    const isNew = phaseMode === 'retest' && Boolean(proj.latestRetest);
+    const init = proj.initialSpec || {};
+    const rt = proj.latestRetest || {};
+    const pickOld = (k, fallback) => {
+      if (init && init[k]) return String(init[k]);
+      if (rt.old_values && rt.old_values[k]) return String(rt.old_values[k]);
+      return fallback || '--';
+    };
+
+    const spec = isOld
+      ? {
+          titleBadge: 'QUY CÁCH CŨ (TRƯỚC KHI THAY ĐỔI)',
+          themeBg: '#fff1f2',
+          themeBorder: '#fda4af',
+          themeText: '#9f1239',
+          date: init.test_date ? formatDisplayDate(init.test_date) : formatDisplayDate(proj.date),
+          bagType: pickOld('bag_type', proj.bagType),
+          bagSize: pickOld('bag_size', proj.bagSize),
+          bagWeight: pickOld('bag_weight', proj.bagWeight),
+          bagsPerCarton: pickOld('bags_per_carton', proj.bagsPerCarton),
+          cartonSize: pickOld('trial_carton_size', proj.cartonSize),
+          status: (init.carton_fit || rt.prev_carton_fit) === 'fit' ? '✔ Phù Hợp' : '✘ Không Phù Hợp',
+          notes: init.notes || proj.notes || '--'
+        }
+      : {
+          titleBadge: isNew
+            ? `QUY CÁCH MỚI (ĐÃ BỔ SUNG ${rt.added_at || formatDisplayDate(rt.retest_date || proj.date)})`
+            : proj.cartonFit === 'fit'
+              ? 'QUY CÁCH PHÙ HỢP'
+              : 'QUY CÁCH KHÔNG PHÙ HỢP',
+          themeBg: proj.cartonFit === 'fit' ? '#ecfdf5' : '#fff1f2',
+          themeBorder: proj.cartonFit === 'fit' ? '#6ee7b7' : '#fda4af',
+          themeText: proj.cartonFit === 'fit' ? '#065f46' : '#9f1239',
+          date: isNew
+            ? (rt.added_at || formatDisplayDate(rt.retest_date || proj.date))
+            : formatDisplayDate(proj.date),
+          bagType: proj.bagType,
+          bagSize: proj.bagSize,
+          bagWeight: proj.bagWeight,
+          bagsPerCarton: proj.bagsPerCarton,
+          cartonSize: proj.cartonSize,
+          status: proj.cartonFit === 'fit' ? '✔ Phù Hợp' : proj.cartonFit === 'not_fit' ? '✘ Không Phù Hợp' : '⏳ Đang Đánh Giá',
+          notes: proj.notes || '--'
+        };
+
+    const photos = embeddedMedia.filter(m => m.type === 'image');
+    const videos = embeddedMedia.filter(m => m.type === 'video');
+
+    const photosHtml = photos.length
+      ? `<section class="card">
+           <h3>📷 Hình ảnh thực tế (${photos.length} ảnh)</h3>
+           <div class="gallery">
+             ${photos
+               .map(
+                 (im, i) => `
+               <figure class="photo-item">
+                 <img src="${im.dataUrl}" alt="${escapeHtml(im.caption)}" onclick="openZoom(this.src)" style="${im.rotation ? `transform:rotate(${im.rotation}deg)` : ''}" />
+                 <figcaption>${i + 1}. ${escapeHtml(im.caption)}</figcaption>
+               </figure>`
+               )
+               .join('')}
+           </div>
+         </section>`
+      : '';
+
+    const videosHtml = videos.length
+      ? `<section class="card">
+           <h3>🎬 Clip thực tế (${videos.length} clip)</h3>
+           <div class="videos">
+             ${videos
+               .map(
+                 (v, i) => `
+               <div class="video-item">
+                 <div class="vid-cap">${i + 1}. ${escapeHtml(v.caption)}</div>
+                 <video src="${v.dataUrl}" controls playsinline style="${v.rotation ? `transform:rotate(${v.rotation}deg)` : ''}"></video>
+               </div>`
+               )
+               .join('')}
+           </div>
+         </section>`
+      : '';
+
+    return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${escapeHtml(proj.projectName)} — ${escapeHtml(spec.titleBadge)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f1f5f9; color: #0f172a; }
+  .wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .header { background: #0f172a; color: #fff; padding: 18px 22px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .header h1 { margin: 0; font-size: 20px; }
+  .header .sub { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .badge { display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: ${spec.themeBg}; color: ${spec.themeText}; border: 1px solid ${spec.themeBorder}; }
+  .btn-print { border: none; background: #2563eb; color: #fff; font-weight: 700; font-size: 12px; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; }
+  .card h3 { margin: 0 0 12px; font-size: 15px; color: #0f172a; }
+  .spec-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .spec-table th, .spec-table td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: left; }
+  .spec-table th { width: 30%; background: ${spec.themeBg}; color: ${spec.themeText}; font-weight: 700; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .photo-item { margin: 0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #0f172a; }
+  .photo-item img { width: 100%; height: 240px; object-fit: contain; display: block; cursor: zoom-in; background: #0b1120; }
+  .photo-item figcaption { padding: 7px 10px; font-size: 12px; color: #e2e8f0; background: #1e293b; }
+  .videos { display: flex; flex-direction: column; gap: 14px; }
+  .video-item { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #0b1120; padding: 10px; }
+  .vid-cap { font-size: 12.5px; font-weight: 700; color: #e2e8f0; margin-bottom: 8px; }
+  .video-item video { width: 100%; max-height: 520px; border-radius: 8px; background: #000; }
+  #zoomOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; cursor: zoom-out; }
+  #zoomOverlay img { max-width: 95vw; max-height: 92vh; border-radius: 10px; }
+  @media print { .btn-print, .videos { display: none !important; } body { background: #fff; padding: 0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>${escapeHtml(proj.projectName)}</h1>
+      <div class="sub">Ngày: ${escapeHtml(spec.date)} • ${escapeHtml(spec.bagWeight)} (${escapeHtml(spec.bagsPerCarton)})</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span class="badge">${escapeHtml(spec.titleBadge)}</span>
+      <button class="btn-print" onclick="window.print()">🖨️ In / Lưu PDF</button>
+    </div>
+  </div>
+
+  <section class="card">
+    <h3>📋 Thông tin quy cách thử túi &amp; thùng</h3>
+    <table class="spec-table">
+      <tr><th>Tên dự án</th><td><b>${escapeHtml(proj.projectName)}</b></td></tr>
+      <tr><th>Ngày thực hiện</th><td>${escapeHtml(spec.date)}</td></tr>
+      <tr><th>Loại túi</th><td>${escapeHtml(spec.bagType)}</td></tr>
+      <tr><th>Size túi</th><td><b>${escapeHtml(spec.bagSize)}</b></td></tr>
+      <tr><th>Khối lượng túi</th><td><b>${escapeHtml(spec.bagWeight)}</b></td></tr>
+      <tr><th>Số lượng túi / thùng</th><td><b>${escapeHtml(spec.bagsPerCarton)}</b></td></tr>
+      <tr><th>Size thùng</th><td><b>${escapeHtml(spec.cartonSize)}</b></td></tr>
+      <tr><th>Đánh giá kết quả</th><td style="font-weight:700;color:${spec.themeText};">${escapeHtml(spec.status)}</td></tr>
+      <tr><th>Ghi chú thực tế</th><td style="white-space:pre-line;">${escapeHtml(spec.notes)}</td></tr>
+    </table>
+  </section>
+
+  ${photosHtml}
+  ${videosHtml}
+</div>
+<div id="zoomOverlay" onclick="this.style.display='none'"><img id="zoomImg" src="" /></div>
+<script>
+function openZoom(src) {
+  document.getElementById('zoomImg').src = src;
+  document.getElementById('zoomOverlay').style.display = 'flex';
+}
+</script>
+</body>
+</html>`;
+  }
+
+  async function executeSingleFileProjectDownload(proj, phaseMode, btnEl) {
     if (!proj) return;
     const statusEl = document.getElementById('downloadProjectStatus');
     const orig = btnEl ? btnEl.innerHTML : '';
-    const baseName = buildProjectExportBaseName(proj);
-    const visibleMedia = (proj.media || []).filter(m => isAdmin() || !m.hidden);
-    const hasBothPhases =
-      visibleMedia.some(m => m.phase === 'retest') && visibleMedia.some(m => m.phase !== 'retest');
+
+    const isOld = phaseMode === 'initial' && Boolean(proj.latestRetest);
+    const isNew = phaseMode === 'retest' && Boolean(proj.latestRetest);
+    const init = proj.initialSpec || {};
+
+    const baseParts = [proj.projectName || 'Du_an'];
+    const wVal = isOld ? (init.bag_weight || proj.bagWeight) : proj.bagWeight;
+    const pVal = isOld ? (init.bags_per_carton || proj.bagsPerCarton) : proj.bagsPerCarton;
+    if (wVal && wVal !== '--') baseParts.push(wVal);
+    if (pVal && pVal !== '--') baseParts.push(pVal);
+    if (isOld) baseParts.push('Quy cách cũ');
+    else if (isNew) baseParts.push('Quy cách mới');
+    const finalFileName = `${sanitizeExportFileName(baseParts.join(' - ')) || 'Du_an_thu_tui'}.html`;
+
+    const allVisible = (proj.media || []).filter(m => isAdmin() || !m.hidden);
+    const targetMedia = isOld
+      ? allVisible.filter(m => m.phase !== 'retest')
+      : isNew
+        ? allVisible.filter(m => m.phase === 'retest')
+        : allVisible;
 
     if (btnEl) {
       btnEl.disabled = true;
-      btnEl.innerHTML = '<span>⏳ Đang tải thông tin dự án...</span>';
+      btnEl.innerHTML = '<span>⏳ Đang gộp file...</span>';
     }
 
-    let okMedia = 0;
-    let skipMedia = 0;
-    const embeddedForWord = [];
+    const embedded = [];
+    let skipCnt = 0;
 
     try {
-      let imgIdx = 0;
-      let vidIdx = 0;
-
-      for (let i = 0; i < visibleMedia.length; i++) {
-        const m = visibleMedia[i];
-        if (btnEl) btnEl.innerHTML = `<span>⏳ Đang tải tệp ${i + 1} / ${visibleMedia.length}...</span>`;
-        if (statusEl) statusEl.textContent = `Đang tải ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${visibleMedia.length})...`;
+      for (let i = 0; i < targetMedia.length; i++) {
+        const m = targetMedia[i];
+        if (btnEl) btnEl.innerHTML = `<span>⏳ Gộp tệp ${i + 1}/${targetMedia.length}...</span>`;
+        if (statusEl) statusEl.textContent = `Đang nhúng ${m.type === 'video' ? 'clip' : 'ảnh'} (${i + 1}/${targetMedia.length}) vào 1 file tổng...`;
         try {
           const got = await fetchMediaBlobDirect(m);
           if (!got || !got.blob) {
-            skipMedia++;
+            skipCnt++;
             continue;
           }
-          const isVid = m.type === 'video';
-          const num = String(isVid ? ++vidIdx : ++imgIdx).padStart(2, '0');
-          const ext = extFromMime(got.mime, isVid);
-          const phasePrefix = hasBothPhases ? (m.phase === 'retest' ? 'Moi_' : 'Cu_') : '';
-          const fname = `${baseName} - ${phasePrefix}${isVid ? 'Clip' : 'Anh'}_${num}.${ext}`;
-
-          if (!isVid) {
-            try {
-              const dataUrl = await blobToDataUrl(got.blob);
-              const phaseLabel = hasBothPhases ? (m.phase === 'retest' ? '[Quy cách mới] ' : '[Quy cách cũ] ') : '';
-              embeddedForWord.push({ caption: phaseLabel + (m.name || `Ảnh #${num}`), dataUrl });
-            } catch (_) {}
-          }
-
-          triggerDirectBlobDownload(got.blob, fname);
-          okMedia++;
-          await sleepMs(350);
+          const dataUrl = await blobToDataUrl(got.blob);
+          embedded.push({
+            type: m.type,
+            caption: m.name || (m.type === 'video' ? `Clip #${i + 1}` : `Ảnh #${i + 1}`),
+            rotation: Number(m.rotation || 0),
+            dataUrl
+          });
         } catch (_) {
-          skipMedia++;
+          skipCnt++;
         }
       }
 
-      // Tải file Word thông tin quy cách phù hợp (kèm ảnh) thẳng vào Downloads
-      if (btnEl) btnEl.innerHTML = '<span>📄 Đang tải file Word quy cách...</span>';
-      const wordHtml = '\uFEFF' + buildProjectSpecDocHtml(proj, false, embeddedForWord);
-      const wordBlob = new Blob([wordHtml], { type: 'application/msword;charset=utf-8' });
-      triggerDirectBlobDownload(wordBlob, `${baseName}.doc`);
+      if (btnEl) btnEl.innerHTML = '<span>💾 Đang xuất 1 file tổng...</span>';
+      const htmlStr = buildSingleFileProjectReportHtml(proj, phaseMode, embedded);
+      const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
+      triggerDirectBlobDownload(blob, finalFileName);
 
       if (statusEl) {
-        statusEl.textContent = `✅ Đã tải file Word + ${okMedia} ảnh/clip về Downloads${skipMedia ? ` (bỏ qua ${skipMedia} tệp lỗi)` : ''}!`;
+        statusEl.textContent = `✅ Đã tải 1 file tổng "${finalFileName}" (${embedded.length} ảnh/clip${skipCnt ? `, bỏ qua ${skipCnt} lỗi` : ''})!`;
       }
       if (typeof window.showToast === 'function') {
-        window.showToast(`📥 Đã tải trọn bộ "${baseName}" (Word + ${okMedia} ảnh/clip)!`, 'success');
+        window.showToast(`📥 Đã tải 1 file tổng "${finalFileName}" về Downloads!`, 'success');
       }
     } catch (err) {
-      alert('Không thể tải dự án: ' + err.message);
-      if (statusEl) statusEl.textContent = 'Lỗi tải dự án: ' + err.message;
+      alert('Không thể tạo file tổng: ' + err.message);
+      if (statusEl) statusEl.textContent = 'Lỗi tạo file: ' + err.message;
     } finally {
       if (btnEl) {
         btnEl.disabled = false;
         btnEl.innerHTML = orig;
       }
     }
+  }
+
+  function promptAndDownloadProject(proj, phaseMode, btnEl) {
+    if (!proj) return;
+    const label =
+      phaseMode === 'initial' && proj.latestRetest
+        ? `Quy cách CŨ của dự án "${proj.projectName}"`
+        : phaseMode === 'retest' && proj.latestRetest
+          ? `Quy cách MỚI của dự án "${proj.projectName}"`
+          : `dự án "${proj.projectName}"`;
+    showDownloadConfirmModal(`Bạn có muốn tải ${label} không?`, () => {
+      executeSingleFileProjectDownload(proj, phaseMode, btnEl);
+    });
   }
 
   function openProjectDetail(projectId, startIndex = 0) {
@@ -2415,6 +2622,25 @@
     }
 
     const infoGrid = document.getElementById('detailInfoGrid');
+    const hasRetest = Boolean(proj.latestRetest);
+    const downloadAreaHtml = hasRetest
+      ? `<div class="pt-1 space-y-1.5">
+           <div class="grid grid-cols-2 gap-2">
+             <button type="button" id="btnDownloadOldSpec" class="py-2.5 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shadow-sm flex items-center justify-center gap-1 transition">
+               <span>📥 Tải Quy cách Cũ</span>
+             </button>
+             <button type="button" id="btnDownloadNewSpec" class="py-2.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-sm flex items-center justify-center gap-1 transition">
+               <span>📥 Tải Quy cách Mới</span>
+             </button>
+           </div>
+           <div id="downloadProjectStatus" class="text-[10px] text-slate-400 text-center"></div>
+         </div>`
+      : `<div class="pt-1 space-y-1">
+           <button type="button" id="btnDownloadProjectDirect" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 transition">
+             <span>📥 Tải thông tin dự án</span>
+           </button>
+           <div id="downloadProjectStatus" class="text-[10px] text-slate-400 text-center"></div>
+         </div>`;
 
     infoGrid.innerHTML = `
       ${buildSpecBoxesHtml(proj, 'modal')}
@@ -2448,16 +2674,17 @@
           : ''
       }
 
-      <div class="pt-1 space-y-1">
-        <button type="button" id="btnDownloadProjectDirect" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-1.5 transition">
-          <span>📥 Tải thông tin dự án</span>
-        </button>
-        <div id="downloadProjectStatus" class="text-[10px] text-slate-400 text-center"></div>
-      </div>
+      ${downloadAreaHtml}
     `;
 
     document.getElementById('btnDownloadProjectDirect')?.addEventListener('click', e => {
-      downloadWholeProjectDirect(proj, e.currentTarget);
+      promptAndDownloadProject(proj, 'all', e.currentTarget);
+    });
+    document.getElementById('btnDownloadOldSpec')?.addEventListener('click', e => {
+      promptAndDownloadProject(proj, 'initial', e.currentTarget);
+    });
+    document.getElementById('btnDownloadNewSpec')?.addEventListener('click', e => {
+      promptAndDownloadProject(proj, 'retest', e.currentTarget);
     });
 
     document.getElementById('btnDetailProposedFit')?.addEventListener('click', e => {
