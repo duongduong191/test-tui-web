@@ -2180,3 +2180,23 @@ export async function onRequest(context) {
 
   return jsonResp({ error: 'Method not allowed' }, 405);
 }
+
+export {
+  getCfg,
+  resolveWebRole,
+  ensureSchema,
+  readAllRows,
+  getRowById,
+  insertProject,
+  updateProject,
+  applyRetest,
+  formatRecordForWeb,
+  buildListPayload,
+  normalizeDim,
+  normalizeDate,
+  parseWeightAndQty,
+  splitBagTypeAndSize,
+  parseBagTestMessage,
+  parseRetestInput,
+};
+
