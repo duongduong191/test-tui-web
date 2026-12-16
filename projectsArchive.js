@@ -7,9 +7,8 @@
 (function () {
   'use strict';
 
-  const DEFAULT_GAS_API_URL =
-    'https://script.google.com/macros/s/AKfycbydbvVNoki7decI-YamPZiarqnG3vr16RZge-6-W9ao4c7G_DWcn2wRilv6jDjhiLEt/exec';
-  const API_STORAGE_KEY = 'ptb_gas_api_url_v2';
+  const DEFAULT_GAS_API_URL = '/api/cloud';
+  const API_STORAGE_KEY = 'ptb_gas_api_url_v3';
   const PWD_STORAGE_KEY = 'ptb_cloud_web_password';
 
   const SLOT_META = [
