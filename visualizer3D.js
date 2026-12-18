@@ -426,9 +426,12 @@ class Visualizer3D {
         }
       };
 
-      for (let ix = 0; ix < nx; ix++) {
-        for (let iy = 0; iy < ny; iy++) {
-          for (let iz = 0; iz < nz; iz++) {
+      const maxToRender = Number(cartonFitResult.actualBags || cartonFitResult.targetBags || (nx * ny * nz));
+      let renderedCount = 0;
+
+      for (let iz = 0; iz < nz && renderedCount < maxToRender; iz++) {
+        for (let iy = 0; iy < ny && renderedCount < maxToRender; iy++) {
+          for (let ix = 0; ix < nx && renderedCount < maxToRender; ix++) {
             const posX = startX + ix * bDx;
             const posZ = startZ + iy * bDy;
             const posY = startY + iz * bDz;
@@ -437,6 +440,7 @@ class Visualizer3D {
             pouchClone.position.set(posX, posY, posZ);
             applyOrientationRotation(pouchClone, orientation.id);
             this.cartonGroup.add(pouchClone);
+            renderedCount++;
           }
         }
       }
