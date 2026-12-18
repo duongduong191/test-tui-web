@@ -163,9 +163,173 @@ class Visualizer3D {
   }
 
   /* =========================================================================
-     3. RENDER MÔ HÌNH THÙNG CARTON VÀ CÁC TÚI BÊN TRONG
+     3. RENDER MÔ HÌNH THÙNG CARTON VÀ CÁC TÚI 3D THẬT BÊN TRONG
      ========================================================================= */
-  renderCarton(cartonFitResult, bagResult) {
+  getCartonFruitColor(fruitInfo = {}) {
+    const key = `${fruitInfo.id || ''} ${fruitInfo.name || ''}`.toLowerCase();
+    if (key.includes('dragon') || key.includes('thanh long')) return 0xec4899;
+    if (key.includes('avocado') || key.includes('bơ')) return 0x84cc16;
+    if (key.includes('pineapple') || key.includes('dứa') || key.includes('thơm')) return 0xfacc15;
+    if (key.includes('durian') || key.includes('sầu riêng')) return 0xfde047;
+    if (key.includes('passion') || key.includes('chanh dây')) return 0xea580c;
+    if (key.includes('banana') || key.includes('chuối')) return 0xfef08a;
+    if (key.includes('straw') || key.includes('dâu')) return 0xef4444;
+    return 0xf59e0b; // Xoài đông lạnh IQF
+  }
+
+  /**
+   * Tạo template 3D của đúng loại túi đang chọn ở Tab 1 để nhân bản xếp vào thùng carton
+   * Hệ trục chuẩn của túi trước khi xoay: X = Width (W), Y = Height/Length (H), Z = Thickness (T), tâm ở (0,0,0)
+   */
+  createPouchTemplateForCarton(bagTypeId, W, H, T, fillRatioPct, heightCompressMm, fruitColor) {
+    const template = new THREE.Group();
+    const halfW = W / 2;
+    const halfH = H / 2;
+    const halfT = T / 2;
+    const hasZipper = (bagTypeId === 'doypack_zipper' || bagTypeId === 'three_side_zipper');
+    const sealW = (bagTypeId === 'pillow') ? 0 : Math.min(8, W * 0.06);
+    const sealU = (bagTypeId === 'pillow') ? 0 : (sealW / W) * 2;
+    const zipFrac = hasZipper ? Math.max(0.68, 1 - Math.min(28, H * 0.14) / H) : 0.94;
+
+    const evalHalfZ = (u, v) => {
+      const absU = Math.abs(u);
+      if (bagTypeId === 'doypack_zipper') {
+        if (absU >= 1 - sealU) return 0.6;
+        if (v >= zipFrac) return 0.9;
+        const uN = absU / Math.max(0.08, 1 - sealU);
+        const vN = v / Math.max(0.1, zipFrac);
+        const radU = Math.sqrt(Math.max(0, 1 - Math.pow(uN, 2.2)));
+        const profV = Math.pow(1 - vN, 0.68) * (0.9 + 0.2 * Math.sin(vN * Math.PI));
+        return Math.max(0.8, halfT * radU * profV);
+      }
+      if (bagTypeId === 'pillow') {
+        if (v <= 0.05 || v >= 0.95) return 0.6;
+        const vN = (v - 0.05) / 0.9;
+        const radU = Math.sqrt(Math.max(0, 1 - Math.pow(absU, 2.3)));
+        return Math.max(0.7, halfT * radU * Math.pow(Math.sin(vN * Math.PI), 0.58));
+      }
+      // 3 biên / 3 biên zipper
+      if (absU >= 1 - sealU || v <= 0.04 || v >= (hasZipper ? zipFrac : 0.96)) return 0.6;
+      const uN = absU / Math.max(0.08, 1 - sealU);
+      const vN = (v - 0.04) / Math.max(0.1, (hasZipper ? zipFrac : 0.96) - 0.04);
+      return Math.max(0.7, halfT * Math.pow(Math.cos(uN * Math.PI * 0.5), 0.72) * Math.pow(Math.sin(vN * Math.PI), 0.62));
+    };
+
+    const buildSurface = (side) => {
+      const geo = new THREE.PlaneGeometry(W, H, 10, 12);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const u = px / halfW;
+        const v = (py + halfH) / H; // [0, 1]
+        const z = evalHalfZ(u, v);
+        pos.setZ(i, side * z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    // Vỏ màng PA/PE bán trong suốt nhẹ để thấy rõ khối hàng IQF bên trong
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.28,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide
+    });
+    template.add(new THREE.Mesh(buildSurface(1), shellMat));
+    template.add(new THREE.Mesh(buildSurface(-1), shellMat));
+
+    // Khối hàng trái cây IQF bên trong túi (chiều cao tỉ lệ theo % lấp đầy thực tế)
+    const usableH = H * (hasZipper ? zipFrac : 0.9) * 0.92;
+    const fillFrac = Math.max(0.18, Math.min(1.0, (Number(fillRatioPct) || 75) / 100));
+    const prodH = Math.max(12, usableH * fillFrac);
+    const prodW = Math.max(16, (W - sealW * 2) * 0.86);
+    const prodT = Math.max(8, T * 0.74);
+
+    // Hình khối hàng hơi vát đỉnh (Doypack) hoặc bo nhẹ (các loại túi khác)
+    const prodGeo = (bagTypeId === 'doypack_zipper')
+      ? new THREE.CylinderGeometry(prodW * 0.36, prodW * 0.48, prodH, 10)
+      : new THREE.BoxGeometry(prodW, prodH, prodT);
+    if (bagTypeId === 'doypack_zipper') {
+      prodGeo.scale(1.0, 1.0, Math.max(0.25, prodT / Math.max(1, prodW)));
+    }
+    const prodMat = new THREE.MeshStandardMaterial({
+      color: fruitColor,
+      roughness: 0.55,
+      metalness: 0.04
+    });
+    const prodMesh = new THREE.Mesh(prodGeo, prodMat);
+    prodMesh.position.set(0, -halfH + prodH / 2 + (bagTypeId === 'doypack_zipper' ? 3 : 5), 0);
+    prodMesh.castShadow = true;
+    template.add(prodMesh);
+
+    // Biên hàn nhiệt / đặc trưng từng loại túi
+    const sealMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.75
+    });
+
+    if (bagTypeId !== 'pillow') {
+      const sideGeo = new THREE.BoxGeometry(sealW, H, 1.2);
+      const leftS = new THREE.Mesh(sideGeo, sealMat);
+      leftS.position.set(-halfW + sealW / 2, 0, 0);
+      const rightS = new THREE.Mesh(sideGeo, sealMat);
+      rightS.position.set(halfW - sealW / 2, 0, 0);
+      template.add(leftS, rightS);
+    } else {
+      // Vây hàn lưng mặt sau cho túi gối (Pillow)
+      const finMesh = new THREE.Mesh(new THREE.BoxGeometry(7, H * 0.9, 1.4), sealMat);
+      finMesh.position.set(3.5, 0, -halfT * 0.85);
+      template.add(finMesh);
+    }
+
+    // Thanh khóa Zipper xanh dương nổi bật (cho Doypack Zipper & 3 Biên Zipper)
+    if (hasZipper) {
+      const zipY = -halfH + H * zipFrac;
+      const zipMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(14, W - sealW * 2), 3.0, 2.8),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.3 })
+      );
+      zipMesh.position.set(0, zipY, 0);
+      template.add(zipMesh);
+    }
+
+    // Đáy oval màu xanh nhạt cho Doypack
+    if (bagTypeId === 'doypack_zipper') {
+      const baseOval = new THREE.Mesh(
+        new THREE.CylinderGeometry(prodW * 0.48, prodW * 0.48, 1.6, 14),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+      );
+      baseOval.scale.set(1, 1, Math.max(0.25, (T * 0.85) / Math.max(1, prodW)));
+      baseOval.position.set(0, -halfH + 1.0, 0);
+      template.add(baseOval);
+    }
+
+    // Nếu đang áp dụng nén/gập miệng túi (heightCompressMm > 0), vẽ nếp gập miệng phía trên đỉnh túi
+    if (heightCompressMm > 0) {
+      const foldFlapH = Math.min(heightCompressMm, 36);
+      const foldGeo = new THREE.BoxGeometry(W * 0.92, 2.2, Math.min(T * 0.72, foldFlapH * 0.65));
+      const foldMat = new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        roughness: 0.4,
+        transparent: true,
+        opacity: 0.85
+      });
+      const foldFlap = new THREE.Mesh(foldGeo, foldMat);
+      foldFlap.position.set(0, halfH - 1.2, halfT * 0.22);
+      foldFlap.rotation.x = 0.22;
+      template.add(foldFlap);
+    }
+
+    return template;
+  }
+
+  renderCarton(cartonFitResult, bagResult, fruitInfo = {}) {
     if (!this.cartonGroup) return;
 
     // Xóa mô hình cũ
@@ -175,7 +339,7 @@ class Visualizer3D {
 
     if (!cartonFitResult) return;
 
-    const { carton, isFit, nx = 1, ny = 1, nz = 1, orientation } = cartonFitResult;
+    const { carton, isFit, nx = 1, ny = 1, nz = 1, orientation, packingTolerance } = cartonFitResult;
     const cL = carton.innerLength;
     const cW = carton.innerWidth;
     const cH = carton.innerHeight;
@@ -193,41 +357,74 @@ class Visualizer3D {
     const boxMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       transparent: true,
-      opacity: 0.15,
+      opacity: 0.14,
       roughness: 0.6,
-      side: THREE.DoubleSide
+      side: THREE.DoubleSide,
+      depthWrite: false
     });
     const boxMesh = new THREE.Mesh(cartonGeom, boxMat);
     boxMesh.position.set(0, cH / 2, 0);
     this.cartonGroup.add(boxMesh);
 
-    // 2. Vẽ Các Túi Hàng (Nếu vừa hoặc mô phỏng)
-    if (orientation) {
+    // 2. Vẽ Các Túi 3D Thật (kế thừa từ Tab 1) bên trong thùng
+    if (orientation && nx > 0 && ny > 0 && nz > 0) {
       const bDx = orientation.dx;
       const bDy = orientation.dy;
       const bDz = orientation.dz;
 
-      const bagColor = bagResult?.bagTypeId === 'doypack_zipper' 
-        ? 0x10b981 
-        : (bagResult?.bagTypeId === 'three_side_zipper' 
-            ? 0x06b6d4 
-            : (bagResult?.bagTypeId === 'pillow' ? 0x8b5cf6 : 0x3b82f6));
-      const bagMat = new THREE.MeshStandardMaterial({
-        color: bagColor,
-        roughness: 0.4,
-        metalness: 0.1
-      });
+      const effDims = (packingTolerance && packingTolerance.effectiveDims)
+        ? packingTolerance.effectiveDims
+        : (bagResult && bagResult.actualFilled ? bagResult.actualFilled : { length: bDz, width: bDx, thickness: bDy });
+      const heightCompMm = (packingTolerance && packingTolerance.appliedHeightCompressMm) ? packingTolerance.appliedHeightCompressMm : 0;
+      const bagTypeId = (bagResult && bagResult.bagTypeId) ? bagResult.bagTypeId : 'doypack_zipper';
+      const fillRatio = (bagResult && bagResult.fillRatio) ? bagResult.fillRatio : 75;
+      const fruitColor = this.getCartonFruitColor(fruitInfo);
 
-      const bagEdgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+      // Tạo 1 template 3D chuẩn kích thước sau nén/dung sai (thu nhỏ 3% tạo khe tách trực quan giữa các túi)
+      const pouchTemplate = this.createPouchTemplateForCarton(
+        bagTypeId,
+        effDims.width * 0.96,
+        effDims.length * 0.96,
+        effDims.thickness * 0.94,
+        fillRatio,
+        heightCompMm,
+        fruitColor
+      );
 
       // Căn giữa khối túi trong lòng thùng
       const totalPackL = nx * bDx;
       const totalPackW = ny * bDy;
-      const totalPackH = nz * bDz;
 
       const startX = -totalPackL / 2 + bDx / 2;
       const startZ = -totalPackW / 2 + bDy / 2;
       const startY = bDz / 2;
+
+      // Xác định góc xoay Euler tương ứng 6 hướng xếp túi trong CartonOptimizer
+      const applyOrientationRotation = (meshGroup, oriId) => {
+        switch (oriId) {
+          case 'upright_width': // dx=T, dy=W, dz=L
+            meshGroup.rotation.set(0, Math.PI / 2, 0);
+            break;
+          case 'flat_length': // dx=L, dy=W, dz=T
+            meshGroup.rotation.order = 'YXZ';
+            meshGroup.rotation.set(-Math.PI / 2, Math.PI / 2, 0);
+            break;
+          case 'flat_width': // dx=W, dy=L, dz=T
+            meshGroup.rotation.set(-Math.PI / 2, 0, 0);
+            break;
+          case 'side_length': // dx=L, dy=T, dz=W
+            meshGroup.rotation.set(0, 0, -Math.PI / 2);
+            break;
+          case 'side_width': // dx=T, dy=L, dz=W
+            meshGroup.rotation.order = 'YXZ';
+            meshGroup.rotation.set(0, Math.PI / 2, -Math.PI / 2);
+            break;
+          case 'upright_length': // dx=W, dy=T, dz=L
+          default:
+            meshGroup.rotation.set(0, 0, 0);
+            break;
+        }
+      };
 
       for (let ix = 0; ix < nx; ix++) {
         for (let iy = 0; iy < ny; iy++) {
@@ -236,18 +433,10 @@ class Visualizer3D {
             const posZ = startZ + iy * bDy;
             const posY = startY + iz * bDz;
 
-            // Hình học túi (bo tròn cạnh nhẹ để giống túi thực tế)
-            const bagGeom = new THREE.BoxGeometry(bDx * 0.94, bDz * 0.94, bDy * 0.94);
-            const bagMesh = new THREE.Mesh(bagGeom, bagMat);
-            bagMesh.position.set(posX, posY, posZ);
-            bagMesh.castShadow = true;
-            bagMesh.receiveShadow = true;
-
-            const bEdges = new THREE.EdgesGeometry(bagGeom);
-            const bEdgeLine = new THREE.LineSegments(bEdges, bagEdgeMat);
-            bagMesh.add(bEdgeLine);
-
-            this.cartonGroup.add(bagMesh);
+            const pouchClone = pouchTemplate.clone();
+            pouchClone.position.set(posX, posY, posZ);
+            applyOrientationRotation(pouchClone, orientation.id);
+            this.cartonGroup.add(pouchClone);
           }
         }
       }
