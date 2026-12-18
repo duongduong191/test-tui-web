@@ -107,43 +107,70 @@ const CartonOptimizer = {
         const maxNx = Math.floor(cL / ori.dx);
         const maxNy = Math.floor(cW / ori.dy);
         const maxNz = Math.floor(cH / ori.dz);
-        if (maxNx * maxNy * maxNz <= 0) return;
+        if (maxNx * maxNy * maxNz < targetBags) return;
 
         const matchingCombos = [];
+        const partialCombos = [];
+
         for (let nx = 1; nx <= maxNx; nx++) {
           for (let ny = 1; ny <= maxNy; ny++) {
             for (let nz = 1; nz <= maxNz; nz++) {
-              if (nx * ny * nz === targetBags) {
-                const packL = nx * ori.dx;
-                const packW = ny * ori.dy;
-                const packH = nz * ori.dz;
-                const gapL = cL - packL;
-                const gapW = cW - packW;
-                const gapH = cH - packH;
+              const capacity = nx * ny * nz;
+              const isExact = (capacity === targetBags);
+              // Hỗ trợ tầng trên cùng xếp lẻ (vd: 1 hàng dọc 3x1x2 chứa 5 túi) nếu không có lưới chẵn
+              const isMinimalPartial = (!isExact && capacity > targetBags && (nx * ny * (nz - 1) < targetBags) && ((nx - 1) * ny * nz < targetBags) && (nx * (ny - 1) * nz < targetBags));
+              if (!isExact && !isMinimalPartial) continue;
 
-                let penalty = Math.abs(gapL - 10) + Math.abs(gapW - 10) + Math.abs(gapH - 10);
-                // Ưu tiên phương án ít phải ép/nén quá mức
-                penalty += Math.abs(appliedWDelta - userWidthOffset) * 1.2 + Math.abs(appliedHComp - userHeightCompress) * 0.8;
-                if (ori.recommendedFor.includes(bagResult.bagTypeId)) penalty -= 25;
+              const packL = nx * ori.dx;
+              const packW = ny * ori.dy;
+              const packH = nz * ori.dz;
+              const gapL = cL - packL;
+              const gapW = cW - packW;
+              const gapH = cH - packH;
 
-                matchingCombos.push({
-                  nx, ny, nz,
-                  count: targetBags,
-                  packL, packW, packH,
-                  gapL, gapW, gapH,
-                  penalty,
-                  orientation: ori,
-                  effectiveDims: { length: bL, width: bW, thickness: bT },
-                  appliedWidthDeltaMm: appliedWDelta,
-                  appliedHeightCompressMm: appliedHComp
-                });
+              let penalty = Math.abs(gapL - 10) + Math.abs(gapW - 10) + Math.abs(gapH - 10);
+              // Ưu tiên phương án ít phải ép/nén quá mức
+              penalty += Math.abs(appliedWDelta - userWidthOffset) * 1.2 + Math.abs(appliedHComp - userHeightCompress) * 0.8;
+              if (ori.recommendedFor.includes(bagResult.bagTypeId)) penalty -= 25;
+              // Khi chiều rộng thùng nhỏ (chỉ vừa 1 hàng ngang hoặc tỉ lệ hẹp), ưu tiên quy chế 1 hàng dọc (ny === 1)
+              if (ny === 1 && (maxNy === 1 || cW / Math.max(1, cL) < 0.72)) {
+                penalty -= 18;
               }
+              if (!isExact) {
+                penalty += 35 + (capacity - targetBags) * 8;
+              }
+
+              const rowLabel = ny === 1 ? '1 Hàng Dọc' : `${ny} Hàng Dọc`;
+              const oriWithRow = {
+                ...ori,
+                name: `${ori.name} — ${rowLabel}`,
+                rowCount: ny,
+                isSingleRow: ny === 1
+              };
+
+              const combo = {
+                nx, ny, nz,
+                count: targetBags,
+                gridCapacity: capacity,
+                isPartialTopLayer: !isExact,
+                packL, packW, packH,
+                gapL, gapW, gapH,
+                penalty,
+                orientation: oriWithRow,
+                effectiveDims: { length: bL, width: bW, thickness: bT },
+                appliedWidthDeltaMm: appliedWDelta,
+                appliedHeightCompressMm: appliedHComp
+              };
+
+              if (isExact) matchingCombos.push(combo);
+              else partialCombos.push(combo);
             }
           }
         }
-        if (matchingCombos.length > 0) {
-          matchingCombos.sort((a, b) => a.penalty - b.penalty);
-          sols.push(matchingCombos[0]);
+        const pool = matchingCombos.length > 0 ? matchingCombos : partialCombos;
+        if (pool.length > 0) {
+          pool.sort((a, b) => a.penalty - b.penalty);
+          sols.push(pool[0]);
         }
       });
       return sols;
@@ -199,6 +226,9 @@ const CartonOptimizer = {
       const usedFlexNote = (chosen.appliedHeightCompressMm > 0 || chosen.appliedWidthDeltaMm !== 0)
         ? ` (Đã áp dụng xếp nén cao -${chosen.appliedHeightCompressMm}mm, sai số rộng ${chosen.appliedWidthDeltaMm >= 0 ? '+' : ''}${chosen.appliedWidthDeltaMm}mm).`
         : '';
+      const singleRowNote = chosen.ny === 1
+        ? ` Quy chế xếp 1 hàng dọc (${chosen.nx} túi dọc × 1 hàng ngang × ${chosen.nz} tầng) phù hợp thùng chiều rộng gọn.`
+        : '';
 
       if (isWeightOverload) {
         fitStatus = 'overweight';
@@ -209,14 +239,14 @@ const CartonOptimizer = {
         fitStatus = 'loose';
         fitBadge = 'Vừa Nhưng Rộng';
         fitColor = 'warning';
-        advice = `Thùng còn dư khoảng trống lớn (dài: ${chosen.gapL}mm, rộng: ${chosen.gapW}mm, cao: ${chosen.gapH}mm).${usedFlexNote} Khuyến nghị chèn thêm túi khí/xốp hoặc chọn thùng nhỏ hơn.`;
+        advice = `Thùng còn dư khoảng trống lớn (dài: ${chosen.gapL}mm, rộng: ${chosen.gapW}mm, cao: ${chosen.gapH}mm).${usedFlexNote}${singleRowNote} Khuyến nghị chèn thêm túi khí/xốp hoặc chọn thùng nhỏ hơn.`;
       } else if (minGap < APP_CONFIG.TOLERANCE.MIN_CARTON_CLEARANCE) {
         fitStatus = 'tight';
         fitBadge = 'Rất Chật';
         fitColor = 'warning';
-        advice = `Khe hở chỉ còn ${minGap}mm, thùng đóng khá cấn.${usedFlexNote} Cần đảm bảo công nhân miết/gập gọn miệng túi khi đóng.`;
-      } else if (usedFlexNote) {
-        advice += usedFlexNote;
+        advice = `Khe hở chỉ còn ${minGap}mm, thùng đóng khá cấn.${usedFlexNote}${singleRowNote} Cần đảm bảo công nhân miết/gập gọn miệng túi khi đóng.`;
+      } else {
+        advice += usedFlexNote + singleRowNote;
       }
 
       // Thể tích chiếm dụng (%)
@@ -258,13 +288,16 @@ const CartonOptimizer = {
         }
       };
     } else {
-      // Không vừa đủ số túi targetBags
-      // Tính xem tối đa thùng này đóng được bao nhiêu túi
+      // Không vừa đủ số túi targetBags — kiểm tra chi tiết thiếu chiều nào để hướng dẫn step-by-step
+      const minL = autoFlex ? Math.max(40, origL - Math.max(40, maxHeadspaceMm)) : baseL;
+      const minW = autoFlex ? Math.max(40, origW - 40) : baseW;
+      const flexOrientations = buildOrientations(minL, minW, baseT);
+
       let maxPossibleEver = 0;
-      let maxOri = orientations[0];
+      let maxOri = flexOrientations[0] || orientations[0];
       let bestDims = { nx: 0, ny: 0, nz: 0 };
 
-      orientations.forEach(ori => {
+      flexOrientations.forEach(ori => {
         const nx = Math.floor(cL / ori.dx);
         const ny = Math.floor(cW / ori.dy);
         const nz = Math.floor(cH / ori.dz);
@@ -276,14 +309,25 @@ const CartonOptimizer = {
         }
       });
 
+      // Chuẩn đoán cụ thể thiếu mm ở chiều nào
+      const diagHints = [];
+      if (preference === 'upright' && cH < minL) {
+        diagHints.push(`Chiều cao lọt lòng thùng (${cH}mm) < chiều cao túi đứng sau nén tối đa (${minL}mm, thiếu ${minL - cH}mm) — hãy chuyển sang "Tự Động" hoặc "Xếp Nằm"`);
+      }
+      if (maxOri && cW < maxOri.dy) {
+        diagHints.push(`Chiều rộng thùng (${cW}mm) < cạnh ngang túi (${maxOri.dy}mm, thiếu ${maxOri.dy - cW}mm)`);
+      }
+      const diagText = diagHints.length > 0 ? ` Nguyên nhân: ${diagHints.join('; ')}.` : '';
+
       bestSolution = {
         carton,
         isFit: false,
         fitStatus: 'not_fit',
         fitBadge: 'Không Vừa (Thiếu Thể Tích)',
         fitColor: 'danger',
-        advice: `Thùng này chỉ chứa tối đa ${maxPossibleEver} túi (theo cách ${maxOri.name}: ${bestDims.nx}x${bestDims.ny}x${bestDims.nz}), không đủ đóng ${targetBags} túi yêu cầu. Hãy chọn thùng lớn hơn, giảm số túi/thùng hoặc tăng độ nén chiều cao / sai số chiều rộng túi.`,
+        advice: `Thùng này chỉ chứa tối đa ${maxPossibleEver} túi (theo cách ${maxOri ? maxOri.name : '--'}: ${bestDims.nx}x${bestDims.ny}x${bestDims.nz}), không đủ đóng ${targetBags} túi yêu cầu.${diagText}`,
         targetBags,
+        actualBags: maxPossibleEver,
         maxPossibleBags: maxPossibleEver,
         nx: bestDims.nx,
         ny: bestDims.ny,
@@ -344,15 +388,23 @@ const CartonOptimizer = {
 
   /**
    * Tự động tính toán kích thước thùng carton vừa khít lý tưởng cho số túi yêu cầu
+   * Hỗ trợ đầy đủ cả 6 hướng (bao gồm xếp 1 hàng dọc cho thùng chiều rộng gọn lẫn 2+ hàng dọc) và dung sai nén túi
    * @param {Object} bagResult
    * @param {number} targetBags
    * @param {number} boardThickness - Độ dày thành thùng phủ bì (mm, mặc định 15mm cho sóng 5 lớp BC)
    * @param {string} preference - 'all' | 'upright' | 'flat'
+   * @param {Object|null} tolerance - { widthOffsetMm, heightCompressMm, autoFlex }
    */
-  suggestCartonDimensions(bagResult, targetBags, boardThickness = 15, preference = 'all') {
-    const { length: bL, width: bW, thickness: bT } = bagResult.actualFilled;
-    
-    // Tìm các tổ hợp phân tích số targetBags = nx * ny * nz
+  suggestCartonDimensions(bagResult, targetBags, boardThickness = 15, preference = 'all', tolerance = null) {
+    const tol = tolerance || {};
+    const wDelta = Math.max(-40, Math.min(40, Number(tol.widthOffsetMm) || 0));
+    const hComp = Math.max(0, Math.min(40, Number(tol.heightCompressMm) || 0));
+
+    const bL = Math.max(40, Math.round(bagResult.actualFilled.length - hComp));
+    const bW = Math.max(40, Math.round(bagResult.actualFilled.width + wDelta));
+    const bT = bagResult.actualFilled.thickness;
+
+    // Tìm các tổ hợp phân tích số targetBags = nx * ny * nz (bao gồm cả ny = 1 hàng dọc!)
     const factors = [];
     for (let nx = 1; nx <= targetBags; nx++) {
       if (targetBags % nx === 0) {
@@ -366,11 +418,14 @@ const CartonOptimizer = {
       }
     }
 
-    // Các hướng đặt túi khả thi
+    // Đủ 6 hướng đặt túi khả thi (kể cả hướng xoay ngang để xếp 1 hàng dọc gọn chiều rộng!)
     let orientations = [
-      { id: 'upright', type: 'upright', dx: bW, dy: bT, dz: bL, name: 'Xếp Đứng Trưng Bày' },
-      { id: 'flat', type: 'flat', dx: bL, dy: bW, dz: bT, name: 'Xếp Nằm Phẳng' },
-      { id: 'side', type: 'side', dx: bL, dy: bT, dz: bW, name: 'Xếp Nghiêng Cạnh' }
+      { id: 'upright_width', type: 'upright', dx: bT, dy: bW, dz: bL, name: 'Xếp Đứng Ngang (1 Hàng Dọc / Nối Đuôi)' },
+      { id: 'upright_length', type: 'upright', dx: bW, dy: bT, dz: bL, name: 'Xếp Đứng Dọc (Trưng Bày)' },
+      { id: 'flat_length', type: 'flat', dx: bL, dy: bW, dz: bT, name: 'Xếp Nằm Dọc (Phẳng)' },
+      { id: 'flat_width', type: 'flat', dx: bW, dy: bL, dz: bT, name: 'Xếp Nằm Ngang (Phẳng Xoay)' },
+      { id: 'side_length', type: 'side', dx: bL, dy: bT, dz: bW, name: 'Xếp Nghiêng Cạnh Dọc' },
+      { id: 'side_width', type: 'side', dx: bT, dy: bL, dz: bW, name: 'Xếp Nghiêng Cạnh Ngang' }
     ];
 
     if (preference === 'upright') {
@@ -380,7 +435,7 @@ const CartonOptimizer = {
     }
 
     let bestOption = null;
-    let minAspectDiff = Infinity;
+    let bestScore = Infinity;
 
     factors.forEach(f => {
       orientations.forEach(ori => {
@@ -388,11 +443,16 @@ const CartonOptimizer = {
         const innerW = f.ny * ori.dy + 12;
         const innerH = f.nz * ori.dz + 12;
 
-        if (innerL >= innerW && innerH >= 100 && innerH <= 500) {
+        if (innerL >= innerW && innerH >= 80 && innerH <= 550 && innerL <= 750 && innerW <= 600) {
           const ratio = innerL / innerW;
-          const diff = Math.abs(ratio - 1.35) + Math.abs(innerW / innerH - 1.1);
-          if (diff < minAspectDiff) {
-            minAspectDiff = diff;
+          let score = Math.abs(ratio - 1.45) + Math.abs(innerW / innerH - 1.0) * 0.8;
+          // Với số lượng túi nhỏ/trung bình (<= 8 túi), ưu tiên quy chế 1 hàng dọc (ny === 1) gọn gàng, thực tế
+          if (targetBags <= 8 && f.ny === 1) {
+            score -= 0.45;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            const rowLabel = f.ny === 1 ? '1 Hàng Dọc' : `${f.ny} Hàng Dọc`;
             bestOption = {
               innerLength: Math.round(innerL),
               innerWidth: Math.round(innerW),
@@ -403,7 +463,7 @@ const CartonOptimizer = {
               nx: f.nx,
               ny: f.ny,
               nz: f.nz,
-              orientation: ori
+              orientation: { ...ori, name: `${ori.name} — ${rowLabel}` }
             };
           }
         }
@@ -411,10 +471,13 @@ const CartonOptimizer = {
     });
 
     if (!bestOption && factors.length > 0) {
-      const f = factors[0];
-      const innerL = f.nx * bW + 12;
-      const innerW = f.ny * bT + 12;
-      const innerH = f.nz * bL + 12;
+      const f = factors.find(x => x.ny === 1) || factors[0];
+      const ori = orientations[0];
+      const rawL = f.nx * ori.dx + 12;
+      const rawW = f.ny * ori.dy + 12;
+      const innerL = Math.max(rawL, rawW);
+      const innerW = Math.min(rawL, rawW);
+      const innerH = f.nz * ori.dz + 12;
       bestOption = {
         innerLength: Math.round(innerL),
         innerWidth: Math.round(innerW),
@@ -423,7 +486,7 @@ const CartonOptimizer = {
         outerWidth: Math.round(innerW + boardThickness),
         outerHeight: Math.round(innerH + boardThickness),
         nx: f.nx, ny: f.ny, nz: f.nz,
-        orientation: orientations[0]
+        orientation: ori
       };
     }
 
