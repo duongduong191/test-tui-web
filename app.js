@@ -166,6 +166,13 @@ function initVisualizer() {
   } catch (e) {
     console.error('Không thể khởi tạo 3D Visualizer:', e);
   }
+  try {
+    if (typeof BagVisualizer3D !== 'undefined') {
+      AppState.bagVisualizer = new BagVisualizer3D('bag3DContainer');
+    }
+  } catch (e) {
+    console.error('Không thể khởi tạo 3D Bag Visualizer:', e);
+  }
 }
 
 /* =========================================================================
@@ -292,6 +299,14 @@ function runBagCalculation() {
 
   AppState.bagResult = BagCalculator.calculateBag(params);
   updateBagUI(AppState.bagResult);
+
+  // Render 3D Túi & Dung tích hàng bên trong
+  if (AppState.bagVisualizer) {
+    const presetSelect = document.getElementById('densityPresetSelect');
+    const selectedId = presetSelect ? presetSelect.value : '';
+    const selectedName = presetSelect && presetSelect.selectedOptions[0] ? presetSelect.selectedOptions[0].textContent : '';
+    AppState.bagVisualizer.renderBag(params, AppState.bagResult, { id: selectedId, name: selectedName });
+  }
 }
 
 /**
@@ -753,6 +768,10 @@ function bindUIEvents() {
 
       // Trigger resize camera khi mở tab 3D
       if (AppState.visualizer) AppState.visualizer.handleResize();
+      if (AppState.bagVisualizer) {
+        AppState.bagVisualizer.handleResize();
+        if (targetId === 'tabBag') runBagCalculation();
+      }
       if (targetId === 'tabSpecSheet') updateSpecSheetUI();
       if (targetId === 'tabCartonManager') renderCartonManagerTable();
       if (targetId === 'tabProjects' && window.ProjectsArchive) window.ProjectsArchive.refresh();
@@ -1216,15 +1235,53 @@ function bindUIEvents() {
     });
   }
 
-  // Camera buttons (Pallet & Carton)
+  // Camera buttons (Pallet, Carton & Bag)
   document.querySelectorAll('[data-camera-view]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const target = btn.getAttribute('data-camera-target'); // 'pallet' | 'carton'
-      const view = btn.getAttribute('data-camera-view');     // 'iso' | 'top' | 'front' | 'side'
-      if (AppState.visualizer) {
+      const target = btn.getAttribute('data-camera-target'); // 'pallet' | 'carton' | 'bag'
+      const view = btn.getAttribute('data-camera-view');     // 'iso' | 'top' | 'front' | 'side' | 'back' | 'bottom'
+      if (target === 'bag') {
+        if (AppState.bagVisualizer) AppState.bagVisualizer.setCameraView(view);
+      } else if (AppState.visualizer) {
         AppState.visualizer.setCameraView(target, view);
       }
     });
+  });
+
+  // Nút bật/tắt X-Ray vỏ túi 3D
+  const btnBagXRay = document.getElementById('btnBagXRayToggle');
+  if (btnBagXRay) {
+    btnBagXRay.addEventListener('click', () => {
+      if (!AppState.bagVisualizer) return;
+      const isXRay = AppState.bagVisualizer.toggleXRay();
+      btnBagXRay.classList.toggle('active', isXRay);
+      btnBagXRay.textContent = isXRay ? 'X-Ray' : 'Màng Đục';
+    });
+  }
+
+  // Nút chuyển chế độ Bản Trải Khuôn Bế (Dieline)
+  const btnBagDieline = document.getElementById('btnBagDielineToggle');
+  if (btnBagDieline) {
+    btnBagDieline.addEventListener('click', () => {
+      if (!AppState.bagVisualizer) return;
+      const isDieline = AppState.bagVisualizer.toggleDieline();
+      btnBagDieline.classList.toggle('active', isDieline);
+      btnBagDieline.textContent = isDieline ? '📦 Xem 3D' : '📐 Dieline';
+    });
+  }
+
+  // Chụp ảnh 3D Túi
+  document.getElementById('btnBagSnapshot')?.addEventListener('click', () => {
+    if (AppState.bagVisualizer) {
+      const dataUrl = AppState.bagVisualizer.captureSnapshot();
+      if (dataUrl) {
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = `Bag_3D_${AppState.bag.typeId}_${Date.now()}.png`;
+        a.click();
+        showToast('Đã chụp và tải ảnh 3D Túi thành công!', 'success');
+      }
+    }
   });
 
   // Snapshot Pallet 3D
