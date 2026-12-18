@@ -285,8 +285,63 @@
           </div>
         </div>
 
-        <!-- Cột Phải: Kết quả kiểm tra & Kích thước phồng (7 cols) -->
+        <!-- Cột Phải: Mô phỏng 3D Túi + Kết quả kiểm tra & Kích thước phồng (7 cols) -->
         <div class="lg:col-span-7 space-y-5">
+          <!-- Card Mô Phỏng 3D Túi & Dung Tích Hàng -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="box" class="w-4 h-4 text-blue-600"></i>
+                <span>Mô Phỏng 3D Túi &amp; Dung Tích Hàng Bên Trong</span>
+              </h3>
+              <span class="text-[11px] text-slate-400">Kéo chuột xoay 360°, cuộn để phóng to</span>
+            </div>
+
+            <div class="canvas-container" style="height: 420px;">
+              <div id="bag3DContainer" class="w-full h-full"></div>
+
+              <!-- Thanh nút điều khiển góc nhìn & chế độ -->
+              <div class="viewport-overlay flex-wrap gap-2">
+                <div class="viewport-btn-group">
+                  <button type="button" class="viewport-btn" data-camera-target="bag" data-camera-view="iso">3D Iso</button>
+                  <button type="button" class="viewport-btn" data-camera-target="bag" data-camera-view="front">Chính Diện</button>
+                  <button type="button" class="viewport-btn" data-camera-target="bag" data-camera-view="side">Mặt Hông</button>
+                  <button type="button" class="viewport-btn" data-camera-target="bag" data-camera-view="back">Mặt Sau</button>
+                  <button type="button" class="viewport-btn" data-camera-target="bag" data-camera-view="bottom">Mặt Đáy</button>
+                </div>
+                <div class="viewport-btn-group">
+                  <button type="button" id="btnBagXRayToggle" class="viewport-btn active" title="Bật/tắt vỏ trong suốt X-Ray để xem hàng bên trong">X-Ray</button>
+                  <button type="button" id="btnBagDielineToggle" class="viewport-btn" title="Xem bản trải phẳng khuôn bế (Dieline)">📐 Dieline</button>
+                  <button type="button" id="btnBagSnapshot" class="viewport-btn" title="Chụp ảnh mô phỏng 3D túi">📷 Chụp</button>
+                </div>
+              </div>
+
+              <!-- Thanh thông số nổi góc dưới -->
+              <div class="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-10">
+                <div class="flex flex-wrap items-center gap-1.5 bg-slate-900/80 backdrop-blur-md border border-white/15 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 font-medium">
+                  <span id="bag3DTitleBadge" class="font-bold text-sky-300">📦 3D: Doypack Zipper</span>
+                  <span class="text-slate-500">•</span>
+                  <span id="bag3DDimBadge" class="font-mono text-slate-100">-- mm</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 bg-slate-900/80 backdrop-blur-md border border-white/15 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 font-mono">
+                  <span id="bag3DVolBadge" class="text-amber-300 font-semibold">-- / -- ml</span>
+                  <span class="text-slate-500">|</span>
+                  <span id="bag3DHeadspaceBadge" class="text-emerald-300">Headspace -- mm</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Chú thích màu kỹ thuật -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-0.5">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span> Hàng IQF bên trong</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span> Zipper / Đáy oval</span>
+                <span class="inline-flex items-center gap-1"><span class="w-3 h-0.5 bg-emerald-400 inline-block"></span> Ngưỡng an toàn 85%</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span> Đường cắt (Dieline)</span>
+              </div>
+            </div>
+          </div>
+
           <!-- Card Đánh giá Thể tích Túi -->
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between border-b pb-3">
@@ -1510,7 +1565,8 @@ box 28.5 x 19.1 x 17.5 cm</pre>
   <script src="cartonOptimizer.js"></script>
   <script src="palletOptimizer.js"></script>
   <script src="visualizer3D.js"></script>
-  <script src="app.js"></script>
+  <script src="bagVisualizer3D.js?v=17.2"></script>
+  <script src="app.js?v=17.2"></script>
   <script src="projectsArchive.js"></script>
 </body>
 </html>
