@@ -37,6 +37,11 @@ const AppState = {
     cartonList: [],
     mode: 'preset',        // 'preset' | 'custom'
     packingPreference: 'all', // 'all' (tự động) | 'upright' (xếp đứng trưng bày) | 'flat' (xếp nằm)
+    tolerance: {
+      widthOffsetMm: 0,       // Sai số chiều rộng túi: -40..+40 mm
+      heightCompressMm: 20,   // Nén/gập chiều cao túi theo headspace: 0..40 mm (phổ biến 10-40mm)
+      autoFlex: true          // Tự động ép gọn trong dung sai nếu kích thước gốc hơi sát
+    },
     customCarton: {
       id: 'CT-CUSTOM',
       name: 'Thùng Tự Chỉnh Theo Ý Muốn',
@@ -328,23 +333,46 @@ function runCartonCalculation() {
   if (!carton) return;
 
   const preference = AppState.carton.packingPreference || 'all';
+  const tolerance = AppState.carton.tolerance || { widthOffsetMm: 0, heightCompressMm: 20, autoFlex: true };
 
-  // Thử đóng thùng (có xét đến ưu tiên Xếp đứng trưng bày vs Xếp nằm)
-  AppState.cartonResult = CartonOptimizer.testCartonFit(AppState.bagResult, carton, targetBags, preference);
+  // Thử đóng thùng (có xét đến ưu tiên Xếp đứng/nằm + Dung sai rộng ±40mm & nén cao headspace 10-40mm)
+  AppState.cartonResult = CartonOptimizer.testCartonFit(AppState.bagResult, carton, targetBags, preference, tolerance);
 
   // Quét tìm phương án tối ưu trong toàn bộ kho thùng để gợi ý
   AppState.carton.optimalSearchResult = CartonOptimizer.findOptimalCartonFromList(
     AppState.bagResult,
     AppState.carton.cartonList,
     targetBags,
-    preference
+    preference,
+    tolerance
   );
+
+  // Cập nhật thông tin Dung Sai & Nén Gập Túi trên UI Tab 2
+  const pt = AppState.cartonResult && AppState.cartonResult.packingTolerance;
+  if (pt) {
+    const maxHintEl = document.getElementById('cartonMaxHeadspaceHint');
+    if (maxHintEl) maxHintEl.textContent = `Headspace trống: ~${pt.maxHeadspaceMm} mm`;
+
+    const summaryEl = document.getElementById('cartonEffectiveBagSummary');
+    if (summaryEl) {
+      const o = pt.origDims;
+      const e = pt.effectiveDims;
+      const wSign = pt.appliedWidthDeltaMm >= 0 ? `+${pt.appliedWidthDeltaMm}` : `${pt.appliedWidthDeltaMm}`;
+      summaryEl.innerHTML =
+        `<span class="text-slate-500">Gốc:</span> <strong>${o.length}×${o.width}×${o.thickness}</strong> ` +
+        `<span class="text-sky-600">→ Xếp thùng:</span> <strong class="text-blue-700">${e.length}×${e.width}×${e.thickness} mm</strong> ` +
+        `<span class="text-[10px] text-amber-700">(Cao -${pt.appliedHeightCompressMm}mm, Rộng ${wSign}mm)</span>`;
+    }
+  }
 
   updateCartonUI(AppState.cartonResult, AppState.carton.optimalSearchResult);
 
-  // Render 3D Thùng Carton
+  // Render 3D Thùng Carton với hình dáng 3D thật của loại túi + màu trái cây từ Tab 1
   if (AppState.visualizer) {
-    AppState.visualizer.renderCarton(AppState.cartonResult, AppState.bagResult);
+    const presetSelect = document.getElementById('densityPresetSelect');
+    const selectedId = presetSelect ? presetSelect.value : '';
+    const selectedName = presetSelect && presetSelect.selectedOptions[0] ? presetSelect.selectedOptions[0].textContent : '';
+    AppState.visualizer.renderCarton(AppState.cartonResult, AppState.bagResult, { id: selectedId, name: selectedName });
   }
 }
 
@@ -1105,6 +1133,43 @@ function bindUIEvents() {
       updateSpecSheetUI();
     });
   });
+
+  // Dung sai chiều rộng túi (±40mm) & nén/gập chiều cao túi theo headspace (0..40mm)
+  const widthTolSlider = document.getElementById('cartonWidthTolSlider');
+  const widthTolVal = document.getElementById('cartonWidthTolVal');
+  if (widthTolSlider) {
+    widthTolSlider.addEventListener('input', (e) => {
+      const v = parseInt(e.target.value, 10) || 0;
+      AppState.carton.tolerance.widthOffsetMm = v;
+      if (widthTolVal) widthTolVal.textContent = `${v > 0 ? '+' : ''}${v} mm`;
+      runCartonCalculation();
+      runPalletCalculation();
+      updateSpecSheetUI();
+    });
+  }
+
+  const heightCompSlider = document.getElementById('cartonHeightCompSlider');
+  const heightCompVal = document.getElementById('cartonHeightCompVal');
+  if (heightCompSlider) {
+    heightCompSlider.addEventListener('input', (e) => {
+      const v = parseInt(e.target.value, 10) || 0;
+      AppState.carton.tolerance.heightCompressMm = v;
+      if (heightCompVal) heightCompVal.textContent = v > 0 ? `-${v} mm` : '0 mm';
+      runCartonCalculation();
+      runPalletCalculation();
+      updateSpecSheetUI();
+    });
+  }
+
+  const autoFlexCb = document.getElementById('cartonAutoFlexCheckbox');
+  if (autoFlexCb) {
+    autoFlexCb.addEventListener('change', (e) => {
+      AppState.carton.tolerance.autoFlex = Boolean(e.target.checked);
+      runCartonCalculation();
+      runPalletCalculation();
+      updateSpecSheetUI();
+    });
+  }
 
   // Nút Tự động tính kích thước thùng vừa khít cho số túi hiện tại
   document.getElementById('btnAutoFitCartonSize')?.addEventListener('click', () => {
