@@ -1178,14 +1178,15 @@ function bindUIEvents() {
     const targetBags = parseInt(document.getElementById('targetBagsInput')?.value) || AppState.carton.targetBags;
     const pref = AppState.carton.packingPreference || 'all';
 
-    const suggested = CartonOptimizer.suggestCartonDimensions(AppState.bagResult, targetBags, thickness, pref);
+    const suggested = CartonOptimizer.suggestCartonDimensions(AppState.bagResult, targetBags, thickness, pref, AppState.carton.tolerance);
     if (suggested) {
       document.getElementById('customInnerLengthInput').value = suggested.innerLength;
       document.getElementById('customInnerWidthInput').value = suggested.innerWidth;
       document.getElementById('customInnerHeightInput').value = suggested.innerHeight;
 
       updateCustomCartonFromInputs();
-      showToast(`Đã tính size vừa khít: ${suggested.innerLength}x${suggested.innerWidth}x${suggested.innerHeight}mm (${suggested.nx}x${suggested.ny}x${suggested.nz} túi)!`, 'success');
+      const rowInfo = suggested.ny === 1 ? '1 hàng dọc' : `${suggested.ny} hàng dọc`;
+      showToast(`Đã tính size vừa khít: ${suggested.innerLength}×${suggested.innerWidth}×${suggested.innerHeight}mm (${suggested.nx}×${suggested.ny}×${suggested.nz} túi • ${rowInfo})!`, 'success');
     }
   });
 
