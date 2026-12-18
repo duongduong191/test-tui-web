@@ -546,6 +546,53 @@
               </div>
             </div>
 
+            <!-- Dung Sai & Nén Gập Túi Thực Tế Khi Xếp Thùng (Rộng ±40mm, Cao nén Headspace 10-40mm) -->
+            <div class="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-sky-900 flex items-center gap-1.5">
+                  <i data-lucide="minimize-2" class="w-3.5 h-3.5 text-sky-600"></i>
+                  <span>Dung Sai &amp; Nén Gập Túi Xếp Thùng</span>
+                </span>
+                <label class="flex items-center gap-1.5 text-[11px] font-semibold text-sky-800 cursor-pointer">
+                  <input type="checkbox" id="cartonAutoFlexCheckbox" class="w-3.5 h-3.5 text-blue-600 rounded" checked>
+                  <span>Tự động ép vừa</span>
+                </label>
+              </div>
+
+              <!-- Thanh trượt 1: Sai số chiều rộng túi (±40mm) -->
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-600 font-medium">Sai số Chiều Rộng túi (±40 mm):</span>
+                  <strong id="cartonWidthTolVal" class="font-mono text-sky-700">0 mm</strong>
+                </div>
+                <input type="range" id="cartonWidthTolSlider" min="-40" max="40" step="2" value="0" class="w-full accent-blue-600 cursor-pointer">
+                <div class="flex justify-between text-[9px] text-slate-400 font-mono">
+                  <span>-40 mm (Ép gọn hông)</span>
+                  <span>0</span>
+                  <span>+40 mm (Nới rộng)</span>
+                </div>
+              </div>
+
+              <!-- Thanh trượt 2: Nén / gập chiều cao túi theo Headspace (0..40mm, chuẩn 10-40mm) -->
+              <div class="space-y-1 pt-1 border-t border-sky-200/60">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-600 font-medium">Nén / Gập Chiều Cao (Headspace):</span>
+                  <strong id="cartonHeightCompVal" class="font-mono text-amber-700">-20 mm</strong>
+                </div>
+                <input type="range" id="cartonHeightCompSlider" min="0" max="40" step="2" value="20" class="w-full accent-amber-500 cursor-pointer">
+                <div class="flex justify-between text-[9px] text-slate-400">
+                  <span>0 mm (Giữ nguyên)</span>
+                  <span id="cartonMaxHeadspaceHint" class="text-emerald-700 font-semibold">Headspace trống: ~35 mm</span>
+                  <span>-40 mm (Gập tối đa)</span>
+                </div>
+              </div>
+
+              <!-- Tóm tắt kích thước túi thực tế khi xếp vào thùng -->
+              <div id="cartonEffectiveBagSummary" class="text-[11px] bg-white/90 border border-sky-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-mono">
+                Đang tính kích thước xếp thùng...
+              </div>
+            </div>
+
             <!-- 2. CHẾ ĐỘ CHỌN THÙNG: SẴN CÓ HOẶC TỰ CHỈNH THEO Ý MUỐN -->
             <div>
               <div class="flex items-center justify-between mb-2">
@@ -1562,11 +1609,11 @@ box 28.5 x 19.1 x 17.5 cm</pre>
   <!-- App Core Scripts -->
   <script src="config.js"></script>
   <script src="bagCalculator.js"></script>
-  <script src="cartonOptimizer.js"></script>
+  <script src="cartonOptimizer.js?v=17.3"></script>
   <script src="palletOptimizer.js"></script>
-  <script src="visualizer3D.js"></script>
+  <script src="visualizer3D.js?v=17.3"></script>
   <script src="bagVisualizer3D.js?v=17.2"></script>
-  <script src="app.js?v=17.2"></script>
+  <script src="app.js?v=17.3"></script>
   <script src="projectsArchive.js"></script>
 </body>
 </html>
