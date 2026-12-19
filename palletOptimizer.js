@@ -13,7 +13,27 @@ const PalletOptimizer = {
    * @returns {Object} Danh sách tất cả các phương án xếp và phương án tối ưu nhất
    */
   optimizePallet(cartonSpec, palletTypeId, constraints = {}) {
-    const palletConfig = APP_CONFIG.PALLET_TYPES[palletTypeId.toUpperCase()] || APP_CONFIG.PALLET_TYPES.PALLET_1200_1000;
+    let palletConfig;
+    if (palletTypeId === 'pallet_custom' && constraints.customPallet) {
+      const cp = constraints.customPallet;
+      const customL = Math.max(300, Math.min(3000, Number(cp.length) || 1100));
+      const customW = Math.max(300, Math.min(3000, Number(cp.width) || 1100));
+      const customBaseH = Math.max(50, Math.min(400, Number(cp.baseHeight) || 150));
+      const customWeight = Math.max(1, Math.min(150, Number(cp.palletWeight) || 20));
+      palletConfig = {
+        id: 'pallet_custom',
+        name: `Pallet Tùy Chỉnh (${customL} x ${customW} mm)`,
+        shortName: `${customL}x${customW} (Tùy chỉnh)`,
+        length: customL,
+        width: customW,
+        baseHeight: customBaseH,
+        palletWeight: customWeight,
+        maxHeightDefault: 1650,
+        maxWeightDefault: 1000
+      };
+    } else {
+      palletConfig = APP_CONFIG.PALLET_TYPES[palletTypeId.toUpperCase()] || APP_CONFIG.PALLET_TYPES.PALLET_1200_1000;
+    }
     const pL = palletConfig.length;
     const pW = palletConfig.width;
     const baseH = palletConfig.baseHeight;
