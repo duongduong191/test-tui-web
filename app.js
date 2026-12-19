@@ -62,7 +62,13 @@ const AppState = {
 
   // 3. Dữ liệu Pallet
   pallet: {
-    palletTypeId: 'pallet_1200_1000', // 'pallet_1200_1000' | 'pallet_800_1000'
+    palletTypeId: 'pallet_1200_1000', // 'pallet_1200_1000' | 'pallet_800_1200' | 'pallet_800_1000' | 'pallet_custom'
+    customPallet: {
+      length: 1100,
+      width: 1100,
+      baseHeight: 150,
+      palletWeight: 20
+    },
     maxHeight: 1650,       // mm
     maxWeight: 1000,       // kg
     maxOverhang: 0,        // mm
@@ -387,10 +393,19 @@ function runPalletCalculation() {
   }
 
   const palletTypeId = AppState.pallet.palletTypeId;
+  const customPallet = {
+    length: parseFloat(document.getElementById('customPalletLengthInput')?.value) || AppState.pallet.customPallet.length,
+    width: parseFloat(document.getElementById('customPalletWidthInput')?.value) || AppState.pallet.customPallet.width,
+    baseHeight: parseFloat(document.getElementById('customPalletBaseHeightInput')?.value) || AppState.pallet.customPallet.baseHeight,
+    palletWeight: parseFloat(document.getElementById('customPalletWeightInput')?.value) || AppState.pallet.customPallet.palletWeight
+  };
+  AppState.pallet.customPallet = customPallet;
+
   const constraints = {
     maxHeight: parseFloat(document.getElementById('palletMaxHeightInput')?.value) || AppState.pallet.maxHeight,
     maxWeight: parseFloat(document.getElementById('palletMaxWeightInput')?.value) || AppState.pallet.maxWeight,
-    maxOverhang: parseFloat(document.getElementById('palletMaxOverhangInput')?.value) || AppState.pallet.maxOverhang
+    maxOverhang: parseFloat(document.getElementById('palletMaxOverhangInput')?.value) || AppState.pallet.maxOverhang,
+    customPallet: palletTypeId === 'pallet_custom' ? customPallet : null
   };
 
   const optimization = PalletOptimizer.optimizePallet(AppState.cartonResult, palletTypeId, constraints);
@@ -1269,12 +1284,40 @@ function bindUIEvents() {
   });
 
   // --- 4. Sự kiện Bước 3: Pallet ---
-  // Chọn 1 trong 2 loại pallet cố định
+  // Chọn loại pallet cố định hoặc tự chỉnh size tùy ý
+  const customPalletBox = document.getElementById('customPalletInputsContainer');
   const palletTypeRadios = document.querySelectorAll('input[name="palletTypeRadio"]');
   palletTypeRadios.forEach(radio => {
     radio.addEventListener('change', (e) => {
       AppState.pallet.palletTypeId = e.target.value;
       AppState.pallet.selectedPatternId = null; // reset selection để chọn best fit
+      if (customPalletBox) {
+        customPalletBox.classList.toggle('hidden', e.target.value !== 'pallet_custom');
+      }
+      runPalletCalculation();
+      updateSpecSheetUI();
+    });
+  });
+
+  // Thay đổi thông số Pallet tùy chỉnh
+  ['customPalletLengthInput', 'customPalletWidthInput', 'customPalletBaseHeightInput', 'customPalletWeightInput'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', () => {
+      AppState.pallet.selectedPatternId = null;
+      runPalletCalculation();
+      updateSpecSheetUI();
+    });
+  });
+
+  // Nút chọn nhanh kích thước Pallet tùy chỉnh phổ biến (1100x1100, 1200x1200, 1000x1000)
+  document.querySelectorAll('.btn-pallet-quick-size').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pL = parseInt(btn.getAttribute('data-pl'), 10) || 1100;
+      const pW = parseInt(btn.getAttribute('data-pw'), 10) || 1100;
+      const lIn = document.getElementById('customPalletLengthInput');
+      const wIn = document.getElementById('customPalletWidthInput');
+      if (lIn) lIn.value = pL;
+      if (wIn) wIn.value = pW;
+      AppState.pallet.selectedPatternId = null;
       runPalletCalculation();
       updateSpecSheetUI();
     });
