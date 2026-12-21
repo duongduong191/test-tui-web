@@ -356,8 +356,17 @@ function runCartonCalculation() {
   // Cập nhật thông tin Dung Sai & Nén Gập Túi trên UI Tab 2
   const pt = AppState.cartonResult && AppState.cartonResult.packingTolerance;
   if (pt) {
+    const hSlider = document.getElementById('cartonHeightCompSlider');
+    if (hSlider && pt.maxHeadspaceMm) {
+      hSlider.max = String(pt.maxHeadspaceMm);
+    }
+    const wSlider = document.getElementById('cartonWidthTolSlider');
+    if (wSlider && pt.maxWidthShrinkMm) {
+      wSlider.min = String(-pt.maxWidthShrinkMm);
+    }
+
     const maxHintEl = document.getElementById('cartonMaxHeadspaceHint');
-    if (maxHintEl) maxHintEl.textContent = `Headspace trống: ~${pt.maxHeadspaceMm} mm`;
+    if (maxHintEl) maxHintEl.textContent = `Gập miệng tối đa: ~${pt.maxHeadspaceMm} mm`;
 
     const summaryEl = document.getElementById('cartonEffectiveBagSummary');
     if (summaryEl) {
