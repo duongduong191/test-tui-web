@@ -4,26 +4,36 @@
 
 const CartonOptimizer = {
   /**
-   * Tính chiều cao headspace tối đa có thể nén/gập (mm) dựa trên tỷ lệ lấp đầy của túi
+   * Tính chiều cao headspace tối đa có thể nén/gập (mm) dựa trên tỷ lệ lấp đầy thực tế của túi
+   * (Ví dụ túi cao 360mm chỉ chứa ~55% hàng thì phần miệng rỗng phía trên có thể gập gọn tới ~150mm)
    */
-  computeMaxHeadspaceCompress(bagResult, bagParams = null) {
+  computeMaxHeadspaceCompress(bagResult) {
     const bL = (bagResult && bagResult.actualFilled && bagResult.actualFilled.length) ? bagResult.actualFilled.length : 240;
     const fillRatio = (bagResult && typeof bagResult.fillRatio === 'number') ? bagResult.fillRatio : 75;
-    const freeRatio = Math.max(0, 1 - Math.min(1, fillRatio / 100));
+    const freeRatio = Math.max(0, 1 - Math.min(0.95, fillRatio / 100));
     const hasZip = bagResult && (bagResult.bagTypeId === 'doypack_zipper' || bagResult.bagTypeId === 'three_side_zipper');
-    const topZone = hasZip ? 32 : 12;
-    const rawFreeMm = Math.round(Math.max(0, (bL - topZone) * freeRatio) + topZone * 0.65);
-    // Cho phép nén tối đa 40mm (không nén quá khoảng trống thực tế + phần miệng trên)
-    return Math.max(0, Math.min(40, rawFreeMm));
+    const topZone = hasZip ? 32 : 14;
+    const rawFreeMm = Math.round(Math.max(0, (bL - topZone) * freeRatio) + topZone * 0.75);
+    // Tối thiểu cho phép gập miệng 40mm nếu túi còn độ rỗng, tối đa 55% chiều cao túi để không nén vào hàng
+    const maxAllowed = Math.round(bL * 0.55);
+    return Math.max(10, Math.min(maxAllowed, Math.max(40, rawFreeMm)));
+  },
+
+  /**
+   * Tính độ ép hông chiều rộng tối đa của túi màng mềm (mm)
+   * Tối thiểu 40mm (chuẩn ±40mm), với túi bản rộng >180mm màng mềm phồng tròn có thể ép tối đa ~24% chiều rộng (tối đa 65mm)
+   */
+  computeMaxWidthShrink(origW) {
+    return Math.min(65, Math.max(40, Math.round(origW * 0.24)));
   },
 
   /**
    * Thử đóng số lượng túi vào 1 thùng cụ thể
    * @param {Object} bagResult - Kết quả từ BagCalculator
    * @param {Object} carton - Thông tin thùng carton {innerLength, innerWidth, innerHeight, outerLength, outerWidth, outerHeight, tareWeight, maxWeight}
-   * @param {number} targetBags - Số lượng túi cần đóng trong 1 thùng (ví dụ 20, 24, 30...)
+   * @param {number} targetBags - Số lượng túi cần đóng trong 1 thùng (ví dụ 8, 12, 16, 20, 24, 30...)
    * @param {string} preference - 'all' | 'upright' (xếp đứng trưng bày) | 'flat' (xếp nằm)
-   * @param {Object|null} tolerance - Dung sai xếp túi { widthOffsetMm (-40..+40), heightCompressMm (0..40), autoFlex (bool) }
+   * @param {Object|null} tolerance - Dung sai xếp túi { widthOffsetMm, heightCompressMm, autoFlex (bool) }
    * @returns {Object} Chi tiết phương án đóng gói tốt nhất trong thùng này
    */
   testCartonFit(bagResult, carton, targetBags, preference = 'all', tolerance = null) {
@@ -35,8 +45,9 @@ const CartonOptimizer = {
 
     const tol = tolerance || {};
     const maxHeadspaceMm = this.computeMaxHeadspaceCompress(bagResult);
-    const userWidthOffset = Math.max(-40, Math.min(40, Number(tol.widthOffsetMm) || 0));
-    const userHeightCompress = Math.max(0, Math.min(40, Number(tol.heightCompressMm) || 0));
+    const maxWidthShrinkMm = this.computeMaxWidthShrink(origW);
+    const userWidthOffset = Math.max(-maxWidthShrinkMm, Math.min(40, Number(tol.widthOffsetMm) || 0));
+    const userHeightCompress = Math.max(0, Math.min(maxHeadspaceMm, Number(tol.heightCompressMm) || 0));
     const autoFlex = Boolean(tol.autoFlex);
 
     // Kích thước hiệu dụng cơ bản theo thanh trượt người dùng chọn
@@ -52,6 +63,7 @@ const CartonOptimizer = {
           description: 'Túi đứng thẳng, mặt túi hướng theo chiều dài thùng (mở nắp thấy ngay nhãn)',
           type: 'upright',
           dx: bW, dy: bT, dz: bL,
+          axes: { x: 'W', y: 'T', z: 'L' },
           recommendedFor: ['doypack_zipper']
         },
         {
@@ -60,6 +72,7 @@ const CartonOptimizer = {
           description: 'Túi đứng thẳng, mặt túi hướng theo chiều rộng thùng',
           type: 'upright',
           dx: bT, dy: bW, dz: bL,
+          axes: { x: 'T', y: 'W', z: 'L' },
           recommendedFor: ['doypack_zipper']
         },
         {
@@ -68,6 +81,7 @@ const CartonOptimizer = {
           description: 'Túi nằm bẹp, chiều dài túi theo chiều dài thùng',
           type: 'flat',
           dx: bL, dy: bW, dz: bT,
+          axes: { x: 'L', y: 'W', z: 'T' },
           recommendedFor: ['three_side_seal', 'three_side_zipper']
         },
         {
@@ -76,6 +90,7 @@ const CartonOptimizer = {
           description: 'Túi nằm bẹp, chiều dài túi theo chiều rộng thùng',
           type: 'flat',
           dx: bW, dy: bL, dz: bT,
+          axes: { x: 'W', y: 'L', z: 'T' },
           recommendedFor: ['three_side_seal', 'three_side_zipper']
         },
         {
@@ -84,6 +99,7 @@ const CartonOptimizer = {
           description: 'Túi đặt nghiêng/đứng trên cạnh bên, dọc theo thùng',
           type: 'side',
           dx: bL, dy: bT, dz: bW,
+          axes: { x: 'L', y: 'T', z: 'W' },
           recommendedFor: []
         },
         {
@@ -92,6 +108,7 @@ const CartonOptimizer = {
           description: 'Túi đặt nghiêng/đứng trên cạnh bên, ngang thùng',
           type: 'side',
           dx: bT, dy: bL, dz: bW,
+          axes: { x: 'T', y: 'L', z: 'W' },
           recommendedFor: []
         }
       ];
@@ -117,7 +134,6 @@ const CartonOptimizer = {
             for (let nz = 1; nz <= maxNz; nz++) {
               const capacity = nx * ny * nz;
               const isExact = (capacity === targetBags);
-              // Hỗ trợ tầng trên cùng xếp lẻ (vd: 1 hàng dọc 3x1x2 chứa 5 túi) nếu không có lưới chẵn
               const isMinimalPartial = (!isExact && capacity > targetBags && (nx * ny * (nz - 1) < targetBags) && ((nx - 1) * ny * nz < targetBags) && (nx * (ny - 1) * nz < targetBags));
               if (!isExact && !isMinimalPartial) continue;
 
@@ -129,10 +145,8 @@ const CartonOptimizer = {
               const gapH = cH - packH;
 
               let penalty = Math.abs(gapL - 10) + Math.abs(gapW - 10) + Math.abs(gapH - 10);
-              // Ưu tiên phương án ít phải ép/nén quá mức
-              penalty += Math.abs(appliedWDelta - userWidthOffset) * 1.2 + Math.abs(appliedHComp - userHeightCompress) * 0.8;
+              penalty += Math.abs(appliedWDelta - userWidthOffset) * 1.2 + Math.abs(appliedHComp - userHeightCompress) * 0.5;
               if (ori.recommendedFor.includes(bagResult.bagTypeId)) penalty -= 25;
-              // Khi chiều rộng thùng nhỏ (chỉ vừa 1 hàng ngang hoặc tỉ lệ hẹp), ưu tiên quy chế 1 hàng dọc (ny === 1)
               if (ny === 1 && (maxNy === 1 || cW / Math.max(1, cL) < 0.72)) {
                 penalty -= 18;
               }
@@ -140,10 +154,10 @@ const CartonOptimizer = {
                 penalty += 35 + (capacity - targetBags) * 8;
               }
 
-              const rowLabel = ny === 1 ? '1 Hàng Dọc' : `${ny} Hàng Dọc`;
+              const rowLabel = ny === 1 ? '1 Hàng Dọc' : `${ny} Hàng`;
               const oriWithRow = {
                 ...ori,
-                name: `${ori.name} — ${rowLabel}`,
+                name: `${ori.name} — ${nx}×${ny}×${nz} (${rowLabel})`,
                 rowCount: ny,
                 isSingleRow: ny === 1
               };
@@ -178,25 +192,89 @@ const CartonOptimizer = {
 
     let validSolutions = solveForDims(baseL, baseW, baseT, userWidthOffset, userHeightCompress);
 
-    // Nếu chưa vừa với mức người dùng chỉnh nhưng đang bật Tự động ép trong dung sai (Rộng ±40mm, Cao nén 10-40mm)
+    // Tự động ép gọn giải tích chính xác cho từng tổ hợp (nx, ny, nz) trong biên độ Headspace (maxHeadspaceMm) & Ép rộng (maxWidthShrinkMm)
     if (validSolutions.length === 0 && autoFlex) {
-      const hSteps = [userHeightCompress, 10, 15, 20, 25, 30, 35, 40]
-        .filter((v, idx, arr) => v >= 0 && v <= Math.max(40, maxHeadspaceMm) && arr.indexOf(v) === idx)
-        .sort((a, b) => a - b);
-      const wSteps = [userWidthOffset, 0, -5, -10, -15, -20, -25, -30, -35, -40]
-        .filter((v, idx, arr) => v >= -40 && v <= 40 && arr.indexOf(v) === idx);
+      const minAllowL = Math.max(40, Math.round(origL - maxHeadspaceMm));
+      const minAllowW = Math.max(40, Math.round(origW - maxWidthShrinkMm));
+      const maxAllowW = Math.round(origW + 40);
+      const minAllowT = Math.max(18, Math.round(origT * 0.88)); // cho phép độ phồng màng mềm ép nhẹ tối đa 12%
 
-      for (const hComp of hSteps) {
-        for (const wDelta of wSteps) {
-          const tryL = Math.max(40, Math.round(origL - hComp));
-          const tryW = Math.max(40, Math.round(origW + wDelta));
-          const found = solveForDims(tryL, tryW, baseT, wDelta, hComp);
-          if (found.length > 0) {
-            validSolutions.push(...found);
+      const minOrientations = buildOrientations(minAllowL, minAllowW, minAllowT);
+      minOrientations.forEach(ori => {
+        const maxNx = Math.floor(cL / ori.dx);
+        const maxNy = Math.floor(cW / ori.dy);
+        const maxNz = Math.floor(cH / ori.dz);
+        if (maxNx * maxNy * maxNz < targetBags) return;
+
+        for (let nx = 1; nx <= maxNx; nx++) {
+          for (let ny = 1; ny <= maxNy; ny++) {
+            for (let nz = 1; nz <= maxNz; nz++) {
+              const capacity = nx * ny * nz;
+              const isExact = (capacity === targetBags);
+              const isMinimalPartial = (!isExact && capacity > targetBags && (nx * ny * (nz - 1) < targetBags) && ((nx - 1) * ny * nz < targetBags) && (nx * (ny - 1) * nz < targetBags));
+              if (!isExact && !isMinimalPartial) continue;
+
+              // Tính giới hạn tối đa mỗi trục túi cho tổ hợp (nx, ny, nz)
+              const slotByAxis = { L: Infinity, W: Infinity, T: Infinity };
+              slotByAxis[ori.axes.x] = Math.floor(cL / nx);
+              slotByAxis[ori.axes.y] = Math.floor(cW / ny);
+              slotByAxis[ori.axes.z] = Math.floor(cH / nz);
+
+              if (slotByAxis.L < minAllowL || slotByAxis.W < minAllowW || slotByAxis.T < minAllowT) continue;
+
+              // Chọn kích thước hiệu dụng gần nhất với mức người dùng đang kéo nhưng vẫn vừa lọt slot
+              const effL = Math.min(baseL, slotByAxis.L);
+              const effW = Math.max(minAllowW, Math.min(maxAllowW, Math.min(baseW, slotByAxis.W)));
+              const effT = Math.min(baseT, slotByAxis.T);
+
+              const appliedHComp = Math.max(0, Math.round(origL - effL));
+              const appliedWDelta = Math.round(effW - origW);
+
+              if (appliedHComp > maxHeadspaceMm || appliedWDelta < -maxWidthShrinkMm) continue;
+
+              const dimMap = { L: effL, W: effW, T: effT };
+              const dx = dimMap[ori.axes.x];
+              const dy = dimMap[ori.axes.y];
+              const dz = dimMap[ori.axes.z];
+
+              const packL = nx * dx;
+              const packW = ny * dy;
+              const packH = nz * dz;
+              const gapL = cL - packL;
+              const gapW = cW - packW;
+              const gapH = cH - packH;
+              if (gapL < 0 || gapW < 0 || gapH < 0) continue;
+
+              let penalty = Math.abs(gapL - 8) + Math.abs(gapW - 8) + Math.abs(gapH - 8);
+              penalty += Math.abs(appliedWDelta - userWidthOffset) * 1.1 + Math.abs(appliedHComp - userHeightCompress) * 0.45 + (baseT - effT) * 2.0;
+              if (ori.recommendedFor.includes(bagResult.bagTypeId)) penalty -= 25;
+              if (ny === 1 && (maxNy === 1 || cW / Math.max(1, cL) < 0.72)) penalty -= 15;
+              if (!isExact) penalty += 35 + (capacity - targetBags) * 8;
+
+              const rowLabel = ny === 1 ? '1 Hàng Dọc' : `${ny} Hàng`;
+              validSolutions.push({
+                nx, ny, nz,
+                count: targetBags,
+                gridCapacity: capacity,
+                isPartialTopLayer: !isExact,
+                packL, packW, packH,
+                gapL, gapW, gapH,
+                penalty,
+                orientation: {
+                  ...ori,
+                  dx, dy, dz,
+                  name: `${ori.name} — ${nx}×${ny}×${nz} (${rowLabel})`,
+                  rowCount: ny,
+                  isSingleRow: ny === 1
+                },
+                effectiveDims: { length: effL, width: effW, thickness: effT },
+                appliedWidthDeltaMm: appliedWDelta,
+                appliedHeightCompressMm: appliedHComp
+              });
+            }
           }
         }
-        if (validSolutions.length > 0) break;
-      }
+      });
     }
 
     const orientations = buildOrientations(baseL, baseW, baseT);
@@ -284,13 +362,14 @@ const CartonOptimizer = {
           appliedWidthDeltaMm: chosen.appliedWidthDeltaMm,
           appliedHeightCompressMm: chosen.appliedHeightCompressMm,
           maxHeadspaceMm,
+          maxWidthShrinkMm,
           autoFlex
         }
       };
     } else {
       // Không vừa đủ số túi targetBags — kiểm tra chi tiết thiếu chiều nào để hướng dẫn step-by-step
-      const minL = autoFlex ? Math.max(40, origL - Math.max(40, maxHeadspaceMm)) : baseL;
-      const minW = autoFlex ? Math.max(40, origW - 40) : baseW;
+      const minL = autoFlex ? Math.max(40, origL - maxHeadspaceMm) : baseL;
+      const minW = autoFlex ? Math.max(40, origW - maxWidthShrinkMm) : baseW;
       const flexOrientations = buildOrientations(minL, minW, baseT);
 
       let maxPossibleEver = 0;
@@ -312,7 +391,7 @@ const CartonOptimizer = {
       // Chuẩn đoán cụ thể thiếu mm ở chiều nào
       const diagHints = [];
       if (preference === 'upright' && cH < minL) {
-        diagHints.push(`Chiều cao lọt lòng thùng (${cH}mm) < chiều cao túi đứng sau nén tối đa (${minL}mm, thiếu ${minL - cH}mm) — hãy chuyển sang "Tự Động" hoặc "Xếp Nằm"`);
+        diagHints.push(`Chiều cao lọt lòng thùng (${cH}mm) < chiều cao túi đứng sau gập miệng tối đa (${minL}mm, thiếu ${minL - cH}mm) — hãy chuyển sang "Tự Động" hoặc "Xếp Nằm"`);
       }
       if (maxOri && cW < maxOri.dy) {
         diagHints.push(`Chiều rộng thùng (${cW}mm) < cạnh ngang túi (${maxOri.dy}mm, thiếu ${maxOri.dy - cW}mm)`);
@@ -347,6 +426,7 @@ const CartonOptimizer = {
           appliedWidthDeltaMm: userWidthOffset,
           appliedHeightCompressMm: userHeightCompress,
           maxHeadspaceMm,
+          maxWidthShrinkMm,
           autoFlex
         }
       };
@@ -397,8 +477,10 @@ const CartonOptimizer = {
    */
   suggestCartonDimensions(bagResult, targetBags, boardThickness = 15, preference = 'all', tolerance = null) {
     const tol = tolerance || {};
-    const wDelta = Math.max(-40, Math.min(40, Number(tol.widthOffsetMm) || 0));
-    const hComp = Math.max(0, Math.min(40, Number(tol.heightCompressMm) || 0));
+    const maxHeadspaceMm = this.computeMaxHeadspaceCompress(bagResult);
+    const maxWidthShrinkMm = this.computeMaxWidthShrink(bagResult.actualFilled.width);
+    const wDelta = Math.max(-maxWidthShrinkMm, Math.min(40, Number(tol.widthOffsetMm) || 0));
+    const hComp = Math.max(0, Math.min(maxHeadspaceMm, Number(tol.heightCompressMm) || 0));
 
     const bL = Math.max(40, Math.round(bagResult.actualFilled.length - hComp));
     const bW = Math.max(40, Math.round(bagResult.actualFilled.width + wDelta));
